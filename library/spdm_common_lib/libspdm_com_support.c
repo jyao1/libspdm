@@ -489,3 +489,51 @@ bool libspdm_check_for_space(const uint8_t *ptr, const uint8_t *end_ptr, size_t 
 
     return ((uintptr_t)(end_ptr - ptr) >= increment);
 }
+
+uint8_t libspdm_get_struct_table_fixed_alg_size(uint8_t spdm_version, uint8_t alg_type)
+{
+    if ((spdm_version >= SPDM_MESSAGE_VERSION_15) &&
+        ((alg_type == SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG) ||
+         (alg_type == SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG) ||
+         (alg_type == SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG) ||
+         (alg_type == SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_HYBRID_ASYM_ALG) ||
+         (alg_type == SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG))) {
+        return 6;
+    }
+    return 2;
+}
+
+size_t libspdm_write_struct_table(uint8_t spdm_version, uint8_t alg_type, uint32_t alg,
+                                  void *table)
+{
+    uint8_t *ptr;
+    uint8_t fixed_size;
+
+    ptr = table;
+    fixed_size = libspdm_get_struct_table_fixed_alg_size(spdm_version, alg_type);
+    libspdm_zero_mem(ptr, 2 + fixed_size);
+    ptr[0] = alg_type;
+    ptr[1] = (uint8_t)(fixed_size << 4);
+    if (fixed_size == 2) {
+        LIBSPDM_ASSERT(alg <= UINT16_MAX);
+        libspdm_write_uint16(ptr + 2, (uint16_t)alg);
+    } else {
+        libspdm_write_uint32(ptr + 2, alg);
+    }
+    return 2 + (size_t)fixed_size;
+}
+
+bool libspdm_read_struct_table(uint8_t spdm_version, const void *table, uint32_t *alg)
+{
+    const uint8_t *ptr;
+    uint8_t alg_type;
+
+    ptr = table;
+    alg_type = ptr[0];
+    if (libspdm_get_struct_table_fixed_alg_size(spdm_version, alg_type) == 2) {
+        *alg = libspdm_read_uint16(ptr + 2);
+        return true;
+    }
+    *alg = libspdm_read_uint32(ptr + 2);
+    return (libspdm_read_uint16(ptr + 6) == 0);
+}

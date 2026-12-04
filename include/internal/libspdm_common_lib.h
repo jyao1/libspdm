@@ -90,6 +90,9 @@ typedef struct {
     uint32_t pqc_asym_algo;
     uint32_t req_pqc_asym_alg;
     uint32_t kem_alg;
+    uint32_t hybrid_asym_algo;
+    uint32_t req_hybrid_asym_alg;
+    uint32_t hybrid_kem_alg;
     bool pqc_first;
 } libspdm_device_algorithm_t;
 
@@ -2117,6 +2120,42 @@ uint32_t libspdm_mask_capability_flags(libspdm_context_t *spdm_context,
  */
 uint16_t libspdm_mask_capability_ext_flags(libspdm_context_t *spdm_context,
                                            bool is_request_flags, uint16_t ext_flags);
+
+/**
+ * Return the size, in bytes, of the fixed algorithm field of an algorithm structure table.
+ * SPDM 1.5 PQC, KEM and hybrid tables use 6 bytes. All other tables use 2 bytes.
+ *
+ * @param  spdm_version  One of SPDM_MESSAGE_VERSION_* macros.
+ * @param  alg_type      The AlgType of the algorithm structure table.
+ *
+ * @return The size of the fixed algorithm field.
+ */
+uint8_t libspdm_get_struct_table_fixed_alg_size(uint8_t spdm_version, uint8_t alg_type);
+
+/**
+ * Write an algorithm structure table without extended algorithms.
+ *
+ * @param  spdm_version  One of SPDM_MESSAGE_VERSION_* macros.
+ * @param  alg_type      The AlgType of the algorithm structure table.
+ * @param  alg           The algorithm bit mask.
+ * @param  table         The buffer to store the table.
+ *
+ * @return The size of the table in bytes.
+ */
+size_t libspdm_write_struct_table(uint8_t spdm_version, uint8_t alg_type, uint32_t alg,
+                                  void *table);
+
+/**
+ * Read the algorithm bit mask of an algorithm structure table.
+ *
+ * @param  spdm_version  One of SPDM_MESSAGE_VERSION_* macros.
+ * @param  table         The algorithm structure table. Its AlgCount must have been validated.
+ * @param  alg           The algorithm bit mask.
+ *
+ * @retval true   The bit mask is read.
+ * @retval false  The bit mask has reserved bits set.
+ */
+bool libspdm_read_struct_table(uint8_t spdm_version, const void *table, uint32_t *alg);
 
 /**
  * Return BaseHashAlgo that is masked by the negotiated SPDM version.

@@ -24,8 +24,12 @@ typedef struct {
     uint8_t ext_asym_sel_count;
     uint8_t ext_hash_sel_count;
     uint16_t reserved3;
-    spdm_negotiate_algorithms_common_struct_table_t struct_table[
-        SPDM_NEGOTIATE_ALGORITHMS_MAX_NUM_STRUCT_TABLE_ALG_14];
+    uint8_t struct_table[
+        SPDM_NEGOTIATE_ALGORITHMS_MAX_NUM_STRUCT_TABLE_ALG *
+        sizeof(spdm_negotiate_algorithms_common_struct_table_t) +
+        (SPDM_NEGOTIATE_ALGORITHMS_MAX_NUM_STRUCT_TABLE_ALG_15 -
+         SPDM_NEGOTIATE_ALGORITHMS_MAX_NUM_STRUCT_TABLE_ALG) *
+        sizeof(spdm_negotiate_algorithms_common_pqc_struct_table_15_t)];
 } libspdm_algorithms_response_mine_t;
 #pragma pack()
 
@@ -56,6 +60,20 @@ static uint32_t libspdm_prioritize_algorithm(const uint32_t *priority_table,
     return 0;
 }
 
+/**
+ * Keep the first non-zero algorithm of the three and clear the others, because at most one of
+ * the traditional, PQC and hybrid algorithms of the same purpose can be selected.
+ **/
+static void libspdm_keep_first_algorithm(uint32_t *first, uint32_t *second, uint32_t *third)
+{
+    if (*first != 0) {
+        *second = 0;
+        *third = 0;
+    } else if (*second != 0) {
+        *third = 0;
+    }
+}
+
 libspdm_return_t libspdm_get_response_algorithms(libspdm_context_t *spdm_context,
                                                  size_t request_size,
                                                  const void *request,
@@ -65,9 +83,14 @@ libspdm_return_t libspdm_get_response_algorithms(libspdm_context_t *spdm_context
     const spdm_negotiate_algorithms_request_t *spdm_request;
     size_t spdm_request_size;
     libspdm_algorithms_response_mine_t *spdm_response;
-    spdm_negotiate_algorithms_common_struct_table_t *struct_table;
+    const uint8_t *struct_table;
+    uint8_t *resp_table;
     size_t index;
-    size_t sub_index;
+    uint8_t alg_type;
+    uint32_t alg_value;
+    uint32_t peer_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG + 1] = {0};
+    uint32_t sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG + 1] = {0};
+    bool present[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG + 1] = {false};
     libspdm_return_t status;
     uint32_t algo_size;
     uint32_t pqc_algo_size;
@@ -376,6 +399,32 @@ libspdm_return_t libspdm_get_response_algorithms(libspdm_context_t *spdm_context
         0,
     };
 
+    uint32_t hybrid_asym_priority_table[] = {
+    #if LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT
+        SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384,
+    #endif
+    #if LIBSPDM_HYBRID_MLDSA87_RSA4096_PSS_SUPPORT
+        SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_RSA4096_PSS,
+    #endif
+    #if LIBSPDM_HYBRID_MLDSA87_RSA3072_PSS_SUPPORT
+        SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_RSA3072_PSS,
+    #endif
+    #if LIBSPDM_HYBRID_MLDSA87_ED448_SUPPORT
+        SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ED448,
+    #endif
+        0,
+    };
+
+    uint32_t hybrid_kem_priority_table[] = {
+    #if LIBSPDM_HYBRID_MLKEM1024_ECDHE_P521_SUPPORT
+        SPDM_ALGORITHMS_HYBRID_KEM_ALG_MLKEM1024_ECDH_P521,
+    #endif
+    #if LIBSPDM_HYBRID_MLKEM1024_ECDHE_P384_SUPPORT
+        SPDM_ALGORITHMS_HYBRID_KEM_ALG_MLKEM1024_ECDH_P384,
+    #endif
+        0,
+    };
+
     spdm_request = request;
 
     ext_alg_total_count = 0;
@@ -423,10 +472,10 @@ libspdm_return_t libspdm_get_response_algorithms(libspdm_context_t *spdm_context
                                                SPDM_ERROR_CODE_INVALID_REQUEST, 0,
                                                response_size, response);
     }
-    struct_table = (void *)((size_t)spdm_request +
-                            sizeof(spdm_negotiate_algorithms_request_t) +
-                            sizeof(uint32_t) * spdm_request->ext_asym_count +
-                            sizeof(uint32_t) * spdm_request->ext_hash_count);
+    struct_table = (const uint8_t *)((size_t)spdm_request +
+                                     sizeof(spdm_negotiate_algorithms_request_t) +
+                                     sizeof(uint32_t) * spdm_request->ext_asym_count +
+                                     sizeof(uint32_t) * spdm_request->ext_hash_count);
     if (spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_11) {
         alg_type_pre = 0;
         for (index = 0; index < spdm_request->header.param1; index++) {
@@ -443,56 +492,75 @@ libspdm_return_t libspdm_get_response_algorithms(libspdm_context_t *spdm_context
                     SPDM_ERROR_CODE_INVALID_REQUEST, 0,
                     response_size, response);
             }
-            if ((struct_table->alg_type < SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE) ||
-                (struct_table->alg_type >
-                 SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG)) {
+            alg_type = struct_table[0];
+            if ((alg_type < SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE) ||
+                (alg_type > SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG)) {
+                return libspdm_generate_error_response(
+                    spdm_context,
+                    SPDM_ERROR_CODE_INVALID_REQUEST, 0,
+                    response_size, response);
+            }
+            if ((spdm_request->header.spdm_version < SPDM_MESSAGE_VERSION_15) &&
+                (alg_type > SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG)) {
                 return libspdm_generate_error_response(
                     spdm_context,
                     SPDM_ERROR_CODE_INVALID_REQUEST, 0,
                     response_size, response);
             }
             if ((spdm_request->header.spdm_version < SPDM_MESSAGE_VERSION_14) &&
-                (struct_table->alg_type >
-                 SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEY_SCHEDULE)) {
+                (alg_type > SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEY_SCHEDULE)) {
                 return libspdm_generate_error_response(
                     spdm_context,
                     SPDM_ERROR_CODE_INVALID_REQUEST, 0,
                     response_size, response);
             }
             /* AlgType shall monotonically increase for subsequent entries. */
-            if ((index != 0) && (struct_table->alg_type <= alg_type_pre)) {
+            if ((index != 0) && (alg_type <= alg_type_pre)) {
                 return libspdm_generate_error_response(
                     spdm_context,
                     SPDM_ERROR_CODE_INVALID_REQUEST, 0,
                     response_size, response);
             }
-            alg_type_pre = struct_table->alg_type;
-            fixed_alg_size = (struct_table->alg_count >> 4) & 0xF;
-            ext_alg_count = struct_table->alg_count & 0xF;
+            alg_type_pre = alg_type;
+            fixed_alg_size = (struct_table[1] >> 4) & 0xF;
+            ext_alg_count = struct_table[1] & 0xF;
             ext_alg_total_count += ext_alg_count;
-            if (fixed_alg_size != 2) {
+            if (fixed_alg_size !=
+                libspdm_get_struct_table_fixed_alg_size(spdm_request->header.spdm_version,
+                                                        alg_type)) {
                 return libspdm_generate_error_response(
                     spdm_context,
                     SPDM_ERROR_CODE_INVALID_REQUEST, 0,
                     response_size, response);
             }
-            if ((size_t)spdm_request + request_size - (size_t)struct_table -
-                sizeof(spdm_negotiate_algorithms_common_struct_table_t) <
-                sizeof(uint32_t) * ext_alg_count) {
+            if ((size_t)spdm_request + request_size - (size_t)struct_table <
+                2 + (size_t)fixed_alg_size + sizeof(uint32_t) * ext_alg_count) {
                 return libspdm_generate_error_response(
                     spdm_context,
                     SPDM_ERROR_CODE_INVALID_REQUEST, 0,
                     response_size, response);
             }
-            struct_table =
-                (void *)((size_t)struct_table +
-                         sizeof(spdm_negotiate_algorithms_common_struct_table_t) +
-                         sizeof(uint32_t) * ext_alg_count);
+            if (!libspdm_read_struct_table(spdm_request->header.spdm_version, struct_table,
+                                           &alg_value)) {
+                return libspdm_generate_error_response(
+                    spdm_context,
+                    SPDM_ERROR_CODE_INVALID_REQUEST, 0,
+                    response_size, response);
+            }
+            struct_table += 2 + (size_t)fixed_alg_size + sizeof(uint32_t) * ext_alg_count;
         }
     }
     ext_alg_total_count += (spdm_request->ext_asym_count + spdm_request->ext_hash_count);
     /* Algorithm count check and message size check*/
-    if (spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_11) {
+    if (spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_15) {
+        /* SPDM 1.5 has no limit on the Length. It is bounded by the received request size. */
+        if (ext_alg_total_count > SPDM_NEGOTIATE_ALGORITHMS_REQUEST_MAX_EXT_ALG_COUNT_VERSION_15) {
+            return libspdm_generate_error_response(
+                spdm_context,
+                SPDM_ERROR_CODE_INVALID_REQUEST, 0,
+                response_size, response);
+        }
+    } else if (spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_11) {
         if (ext_alg_total_count > SPDM_NEGOTIATE_ALGORITHMS_REQUEST_MAX_EXT_ALG_COUNT_VERSION_11) {
             return libspdm_generate_error_response(
                 spdm_context,
@@ -543,16 +611,12 @@ libspdm_return_t libspdm_get_response_algorithms(libspdm_context_t *spdm_context
         /* Number of Algorithms Structure Tables */
         spdm_response->header.param1 = spdm_request->header.param1;
         /* Respond with only the same amount of Algorithms Structure Tables as requested */
-        *response_size =
-            offsetof(libspdm_algorithms_response_mine_t, struct_table) +
-            spdm_request->header.param1 * sizeof(spdm_negotiate_algorithms_common_struct_table_t);
     } else {
         spdm_response->header.param1 = 0;
-        *response_size = offsetof(libspdm_algorithms_response_mine_t, struct_table);
     }
+    *response_size = offsetof(libspdm_algorithms_response_mine_t, struct_table);
     spdm_response->header.request_response_code = SPDM_ALGORITHMS;
     spdm_response->header.param2 = 0;
-    spdm_response->length = (uint16_t)*response_size;
 
     spdm_context->connection_info.algorithm.measurement_spec =
         spdm_request->measurement_specification;
@@ -568,140 +632,93 @@ libspdm_return_t libspdm_get_response_algorithms(libspdm_context_t *spdm_context
         spdm_context->connection_info.algorithm.pqc_asym_algo = spdm_request->pqc_asym_algo;
     }
     if (spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_11) {
-        struct_table =
-            (void *)((size_t)spdm_request +
-                     sizeof(spdm_negotiate_algorithms_request_t) +
-                     sizeof(uint32_t) * spdm_request->ext_asym_count +
-                     sizeof(uint32_t) * spdm_request->ext_hash_count);
+        /* The request is validated above. */
+        struct_table = (const uint8_t *)((size_t)spdm_request +
+                                         sizeof(spdm_negotiate_algorithms_request_t) +
+                                         sizeof(uint32_t) * spdm_request->ext_asym_count +
+                                         sizeof(uint32_t) * spdm_request->ext_hash_count);
         for (index = 0; index < spdm_request->header.param1; index++) {
-            switch (struct_table->alg_type) {
-            case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE:
-                if (struct_table->alg_supported == 0) {
-                    return libspdm_generate_error_response(
-                        spdm_context, SPDM_ERROR_CODE_INVALID_REQUEST,
-                        0, response_size, response);
-                }
-
-                spdm_context->connection_info.algorithm.dhe_named_group =
-                    struct_table->alg_supported;
-                spdm_response->struct_table[index].alg_type =
-                    SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE;
-                spdm_response->struct_table[index].alg_count = 0x20;
-                spdm_response->struct_table[index].alg_supported =
-                    (uint16_t)libspdm_prioritize_algorithm(
-                        dhe_priority_table, LIBSPDM_ARRAY_SIZE(dhe_priority_table),
-                        spdm_context->local_context.algorithm.dhe_named_group,
-                        spdm_context->connection_info.algorithm.dhe_named_group);
-                break;
-            case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_AEAD:
-                if (struct_table->alg_supported == 0) {
-                    return libspdm_generate_error_response(
-                        spdm_context, SPDM_ERROR_CODE_INVALID_REQUEST,
-                        0, response_size, response);
-                }
-
-                spdm_context->connection_info.algorithm.aead_cipher_suite =
-                    struct_table->alg_supported;
-                spdm_response->struct_table[index].alg_type =
-                    SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_AEAD;
-                spdm_response->struct_table[index].alg_count = 0x20;
-                spdm_response->struct_table[index].alg_supported =
-                    (uint16_t)libspdm_prioritize_algorithm(
-                        aead_priority_table, LIBSPDM_ARRAY_SIZE(aead_priority_table),
-                        spdm_context->local_context.algorithm.aead_cipher_suite,
-                        spdm_context->connection_info.algorithm.aead_cipher_suite);
-                break;
-            case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG:
-                if (struct_table->alg_supported == 0) {
-                    return libspdm_generate_error_response(
-                        spdm_context, SPDM_ERROR_CODE_INVALID_REQUEST,
-                        0, response_size, response);
-                }
-
-                spdm_context->connection_info.algorithm.req_base_asym_alg =
-                    struct_table->alg_supported;
-                spdm_response->struct_table[index].alg_type =
-                    SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG;
-                spdm_response->struct_table[index].alg_count = 0x20;
-                spdm_response->struct_table[index].alg_supported =
-                    (uint16_t)libspdm_prioritize_algorithm(
-                        req_asym_priority_table,
-                        LIBSPDM_ARRAY_SIZE(req_asym_priority_table),
-                        spdm_context->local_context.algorithm.req_base_asym_alg,
-                        spdm_context->connection_info.algorithm.req_base_asym_alg);
-                break;
-            case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEY_SCHEDULE:
-                if (struct_table->alg_supported == 0) {
-                    return libspdm_generate_error_response(
-                        spdm_context, SPDM_ERROR_CODE_INVALID_REQUEST,
-                        0, response_size, response);
-                }
-
-                spdm_context->connection_info.algorithm.key_schedule =
-                    struct_table->alg_supported;
-                spdm_response->struct_table[index].alg_type =
-                    SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEY_SCHEDULE;
-                spdm_response->struct_table[index].alg_count = 0x20;
-                spdm_response->struct_table[index].alg_supported =
-                    (uint16_t)libspdm_prioritize_algorithm(
-                        key_schedule_priority_table,
-                        LIBSPDM_ARRAY_SIZE(key_schedule_priority_table),
-                        spdm_context->local_context.algorithm.key_schedule,
-                        spdm_context->connection_info.algorithm.key_schedule);
-                break;
-            case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG:
-                if (struct_table->alg_supported == 0) {
-                    return libspdm_generate_error_response(
-                        spdm_context, SPDM_ERROR_CODE_INVALID_REQUEST,
-                        0, response_size, response);
-                }
-
-                /* Add assert to ensure it can be cast to uint16_t.
-                 * It is enough now and can be enlarged later. */
-                LIBSPDM_ASSERT(spdm_context->local_context.algorithm.kem_alg <= UINT16_MAX);
-                spdm_context->connection_info.algorithm.req_pqc_asym_alg =
-                    struct_table->alg_supported;
-                spdm_response->struct_table[index].alg_type =
-                    SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG;
-                spdm_response->struct_table[index].alg_count = 0x20;
-                spdm_response->struct_table[index].alg_supported =
-                    (uint16_t)libspdm_prioritize_algorithm(
-                        req_pqc_asym_priority_table,
-                        LIBSPDM_ARRAY_SIZE(req_pqc_asym_priority_table),
-                        spdm_context->local_context.algorithm.req_pqc_asym_alg,
-                        spdm_context->connection_info.algorithm.req_pqc_asym_alg);
-                break;
-            case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG:
-                if (struct_table->alg_supported == 0) {
-                    return libspdm_generate_error_response(
-                        spdm_context, SPDM_ERROR_CODE_INVALID_REQUEST,
-                        0, response_size, response);
-                }
-
-                /* Add assert to ensure it can be cast to uint16_t.
-                 * It is enough now and can be enlarged later. */
-                LIBSPDM_ASSERT(spdm_context->local_context.algorithm.kem_alg <= UINT16_MAX);
-                spdm_context->connection_info.algorithm.kem_alg =
-                    struct_table->alg_supported;
-                spdm_response->struct_table[index].alg_type =
-                    SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG;
-                spdm_response->struct_table[index].alg_count = 0x20;
-                spdm_response->struct_table[index].alg_supported =
-                    (uint16_t)libspdm_prioritize_algorithm(
-                        pqc_kem_priority_table,
-                        LIBSPDM_ARRAY_SIZE(pqc_kem_priority_table),
-                        spdm_context->local_context.algorithm.kem_alg,
-                        spdm_context->connection_info.algorithm.kem_alg);
-                break;
-            default:
-                /* Unknown algorithm types do not need to be processed */
-                break;
+            alg_type = struct_table[0];
+            (void)libspdm_read_struct_table(spdm_request->header.spdm_version, struct_table,
+                                            &alg_value);
+            /* The PQC, KEM and hybrid tables set AlgSupported to zero if they are not needed. */
+            if ((alg_value == 0) &&
+                (alg_type < SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG)) {
+                return libspdm_generate_error_response(
+                    spdm_context, SPDM_ERROR_CODE_INVALID_REQUEST,
+                    0, response_size, response);
             }
-            ext_alg_count = struct_table->alg_count & 0xF;
-            struct_table =
-                (void *)((size_t)struct_table +
-                         sizeof(spdm_negotiate_algorithms_common_struct_table_t) +
-                         sizeof(uint32_t) * ext_alg_count);
+            present[alg_type] = true;
+            peer_alg[alg_type] = alg_value;
+            ext_alg_count = struct_table[1] & 0xF;
+            struct_table += 2 +
+                            libspdm_get_struct_table_fixed_alg_size(
+                spdm_request->header.spdm_version, alg_type) +
+                            sizeof(uint32_t) * ext_alg_count;
+        }
+
+        if (present[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE]) {
+            sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE] =
+                libspdm_prioritize_algorithm(
+                    dhe_priority_table, LIBSPDM_ARRAY_SIZE(dhe_priority_table),
+                    spdm_context->local_context.algorithm.dhe_named_group,
+                    peer_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE]);
+        }
+        if (present[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_AEAD]) {
+            sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_AEAD] =
+                libspdm_prioritize_algorithm(
+                    aead_priority_table, LIBSPDM_ARRAY_SIZE(aead_priority_table),
+                    spdm_context->local_context.algorithm.aead_cipher_suite,
+                    peer_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_AEAD]);
+        }
+        if (present[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG]) {
+            sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG] =
+                libspdm_prioritize_algorithm(
+                    req_asym_priority_table, LIBSPDM_ARRAY_SIZE(req_asym_priority_table),
+                    spdm_context->local_context.algorithm.req_base_asym_alg,
+                    peer_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG]);
+        }
+        if (present[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEY_SCHEDULE]) {
+            sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEY_SCHEDULE] =
+                libspdm_prioritize_algorithm(
+                    key_schedule_priority_table, LIBSPDM_ARRAY_SIZE(key_schedule_priority_table),
+                    spdm_context->local_context.algorithm.key_schedule,
+                    peer_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEY_SCHEDULE]);
+        }
+        if (present[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG]) {
+            sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG] =
+                libspdm_prioritize_algorithm(
+                    req_pqc_asym_priority_table, LIBSPDM_ARRAY_SIZE(req_pqc_asym_priority_table),
+                    spdm_context->local_context.algorithm.req_pqc_asym_alg,
+                    peer_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG]);
+        }
+        if (present[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG]) {
+            sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG] =
+                libspdm_prioritize_algorithm(
+                    pqc_kem_priority_table, LIBSPDM_ARRAY_SIZE(pqc_kem_priority_table),
+                    spdm_context->local_context.algorithm.kem_alg,
+                    peer_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG]);
+        }
+        if (present[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG]) {
+            sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG] =
+                libspdm_prioritize_algorithm(
+                    hybrid_asym_priority_table, LIBSPDM_ARRAY_SIZE(hybrid_asym_priority_table),
+                    spdm_context->local_context.algorithm.hybrid_asym_algo,
+                    peer_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG]);
+        }
+        if (present[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_HYBRID_ASYM_ALG]) {
+            sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_HYBRID_ASYM_ALG] =
+                libspdm_prioritize_algorithm(
+                    hybrid_asym_priority_table, LIBSPDM_ARRAY_SIZE(hybrid_asym_priority_table),
+                    spdm_context->local_context.algorithm.req_hybrid_asym_alg,
+                    peer_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_HYBRID_ASYM_ALG]);
+        }
+        if (present[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG]) {
+            sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG] =
+                libspdm_prioritize_algorithm(
+                    hybrid_kem_priority_table, LIBSPDM_ARRAY_SIZE(hybrid_kem_priority_table),
+                    spdm_context->local_context.algorithm.hybrid_kem_alg,
+                    peer_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG]);
         }
     }
     if (spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_12) {
@@ -807,67 +824,64 @@ libspdm_return_t libspdm_get_response_algorithms(libspdm_context_t *spdm_context
         }
     }
 
-    /* if both PQC and traditional algo are enabled, disable based on LIBSPDM_DATA_ALGO_PRIORITY_PQC_FIRST */
+    /* If more than one of the traditional, PQC and hybrid algorithms are available, select one
+     * based on LIBSPDM_DATA_ALGO_PRIORITY_PQC_FIRST. The hybrid algorithm is in the middle. */
     if (spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_14) {
+        uint32_t asym_sel[3];
+        uint32_t req_asym_sel[3];
+        uint32_t kex_sel[3];
+
+        /* Index 0 is the traditional algorithm, 1 is the hybrid algorithm and 2 is PQC. */
+        asym_sel[0] = spdm_response->base_asym_sel;
+        asym_sel[1] = sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG];
+        asym_sel[2] = spdm_response->pqc_asym_sel;
+        req_asym_sel[0] =
+            sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG];
+        req_asym_sel[1] =
+            sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_HYBRID_ASYM_ALG];
+        req_asym_sel[2] = sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG];
+        kex_sel[0] = sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE];
+        kex_sel[1] = sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG];
+        kex_sel[2] = sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG];
+
         if (spdm_context->local_context.algorithm.pqc_first) {
-            if (spdm_response->pqc_asym_sel != 0) {
-                spdm_response->base_asym_sel = 0;
-            }
-            for (index = 0; index < spdm_response->header.param1; ++index) {
-                if (spdm_response->struct_table[index].alg_type ==
-                    SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG) {
-                    if (spdm_response->struct_table[index].alg_supported != 0) {
-                        for (sub_index = 0; sub_index < spdm_response->header.param1; ++sub_index) {
-                            if (spdm_response->struct_table[sub_index].alg_type ==
-                                SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG) {
-                                spdm_response->struct_table[sub_index].alg_supported = 0;
-                            }
-                        }
-                    }
-                }
-                if (spdm_response->struct_table[index].alg_type ==
-                    SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG) {
-                    if (spdm_response->struct_table[index].alg_supported != 0) {
-                        for (sub_index = 0; sub_index < spdm_response->header.param1; ++sub_index) {
-                            if (spdm_response->struct_table[sub_index].alg_type ==
-                                SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE) {
-                                spdm_response->struct_table[sub_index].alg_supported = 0;
-                            }
-                        }
-                    }
-                }
-            }
+            libspdm_keep_first_algorithm(&asym_sel[2], &asym_sel[1], &asym_sel[0]);
+            libspdm_keep_first_algorithm(&req_asym_sel[2], &req_asym_sel[1], &req_asym_sel[0]);
+            libspdm_keep_first_algorithm(&kex_sel[2], &kex_sel[1], &kex_sel[0]);
         } else {
-            if (spdm_response->base_asym_sel != 0) {
-                spdm_response->pqc_asym_sel = 0;
-            }
-            for (index = 0; index < spdm_response->header.param1; ++index) {
-                if (spdm_response->struct_table[index].alg_type ==
-                    SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG) {
-                    if (spdm_response->struct_table[index].alg_supported != 0) {
-                        for (sub_index = 0; sub_index < spdm_response->header.param1; ++sub_index) {
-                            if (spdm_response->struct_table[sub_index].alg_type ==
-                                SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG) {
-                                spdm_response->struct_table[sub_index].alg_supported = 0;
-                            }
-                        }
-                    }
-                }
-                if (spdm_response->struct_table[index].alg_type ==
-                    SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE) {
-                    if (spdm_response->struct_table[index].alg_supported != 0) {
-                        for (sub_index = 0; sub_index < spdm_response->header.param1; ++sub_index) {
-                            if (spdm_response->struct_table[sub_index].alg_type ==
-                                SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG) {
-                                spdm_response->struct_table[sub_index].alg_supported = 0;
-                            }
-                        }
-                    }
-                }
+            libspdm_keep_first_algorithm(&asym_sel[0], &asym_sel[1], &asym_sel[2]);
+            libspdm_keep_first_algorithm(&req_asym_sel[0], &req_asym_sel[1], &req_asym_sel[2]);
+            libspdm_keep_first_algorithm(&kex_sel[0], &kex_sel[1], &kex_sel[2]);
+        }
+
+        spdm_response->base_asym_sel = asym_sel[0];
+        sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG] = asym_sel[1];
+        spdm_response->pqc_asym_sel = asym_sel[2];
+        sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG] =
+            req_asym_sel[0];
+        sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_HYBRID_ASYM_ALG] =
+            req_asym_sel[1];
+        sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG] =
+            req_asym_sel[2];
+        sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE] = kex_sel[0];
+        sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG] = kex_sel[1];
+        sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG] = kex_sel[2];
+    }
+
+    /* Build the algorithm structure tables of the response. */
+    resp_table = spdm_response->struct_table;
+    if (spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_11) {
+        for (alg_type = SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE;
+             alg_type <= SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG;
+             alg_type++) {
+            if (present[alg_type]) {
+                resp_table += libspdm_write_struct_table(
+                    spdm_request->header.spdm_version, alg_type, sel_alg[alg_type], resp_table);
             }
         }
     }
-
+    *response_size = (size_t)resp_table - (size_t)spdm_response;
+    spdm_response->length = (uint16_t)*response_size;
     spdm_context->connection_info.algorithm.measurement_spec =
         spdm_response->measurement_specification_sel;
     spdm_context->connection_info.algorithm.measurement_hash_algo =
@@ -947,8 +961,9 @@ libspdm_return_t libspdm_get_response_algorithms(libspdm_context_t *spdm_context
             spdm_context->connection_info.algorithm.base_asym_algo);
         pqc_algo_size = libspdm_get_pqc_asym_signature_size(
             spdm_context->connection_info.algorithm.pqc_asym_algo);
-        if (((algo_size == 0) && (pqc_algo_size == 0)) ||
-            ((algo_size != 0) && (pqc_algo_size != 0))) {
+        if (((algo_size != 0) + (pqc_algo_size != 0) +
+             (sel_alg[SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG] != 0)) !=
+            1) {
             return libspdm_generate_error_response(
                 spdm_context, SPDM_ERROR_CODE_INVALID_REQUEST,
                 0, response_size, response);
@@ -957,31 +972,41 @@ libspdm_return_t libspdm_get_response_algorithms(libspdm_context_t *spdm_context
 
     /* -=[Process Request Phase]=- */
     if (spdm_response->header.spdm_version >= SPDM_MESSAGE_VERSION_11) {
-        for (index = 0; index < spdm_response->header.param1; ++index) {
-            switch(spdm_response->struct_table[index].alg_type) {
+        for (alg_type = SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE;
+             alg_type <= SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG;
+             alg_type++) {
+            if (!present[alg_type]) {
+                continue;
+            }
+            switch (alg_type) {
             case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE:
-                spdm_context->connection_info.algorithm.dhe_named_group =
-                    spdm_response->struct_table[index].alg_supported;
+                spdm_context->connection_info.algorithm.dhe_named_group = (uint16_t)sel_alg[alg_type];
                 break;
             case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_AEAD:
                 spdm_context->connection_info.algorithm.aead_cipher_suite =
-                    spdm_response->struct_table[index].alg_supported;
+                    (uint16_t)sel_alg[alg_type];
                 break;
             case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG:
                 spdm_context->connection_info.algorithm.req_base_asym_alg =
-                    spdm_response->struct_table[index].alg_supported;
+                    (uint16_t)sel_alg[alg_type];
                 break;
             case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEY_SCHEDULE:
-                spdm_context->connection_info.algorithm.key_schedule =
-                    spdm_response->struct_table[index].alg_supported;
+                spdm_context->connection_info.algorithm.key_schedule = (uint16_t)sel_alg[alg_type];
                 break;
             case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG:
-                spdm_context->connection_info.algorithm.req_pqc_asym_alg =
-                    spdm_response->struct_table[index].alg_supported;
+                spdm_context->connection_info.algorithm.req_pqc_asym_alg = sel_alg[alg_type];
                 break;
             case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG:
-                spdm_context->connection_info.algorithm.kem_alg =
-                    spdm_response->struct_table[index].alg_supported;
+                spdm_context->connection_info.algorithm.kem_alg = sel_alg[alg_type];
+                break;
+            case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG:
+                spdm_context->connection_info.algorithm.hybrid_asym_algo = sel_alg[alg_type];
+                break;
+            case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_HYBRID_ASYM_ALG:
+                spdm_context->connection_info.algorithm.req_hybrid_asym_alg = sel_alg[alg_type];
+                break;
+            case SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG:
+                spdm_context->connection_info.algorithm.hybrid_kem_alg = sel_alg[alg_type];
                 break;
             default:
                 /* Unreachable */
@@ -1016,8 +1041,8 @@ libspdm_return_t libspdm_get_response_algorithms(libspdm_context_t *spdm_context
                 spdm_context->connection_info.algorithm.dhe_named_group);
             pqc_algo_size = libspdm_get_kem_encap_key_size(
                 spdm_context->connection_info.algorithm.kem_alg);
-            if (((algo_size == 0) && (pqc_algo_size == 0)) ||
-                ((algo_size != 0) && (pqc_algo_size != 0))) {
+            if (((algo_size != 0) + (pqc_algo_size != 0) +
+                 (spdm_context->connection_info.algorithm.hybrid_kem_alg != 0)) != 1) {
                 return libspdm_generate_error_response(
                     spdm_context,
                     SPDM_ERROR_CODE_INVALID_REQUEST, 0,
@@ -1052,8 +1077,8 @@ libspdm_return_t libspdm_get_response_algorithms(libspdm_context_t *spdm_context
                 spdm_context->connection_info.algorithm.req_base_asym_alg);
             pqc_algo_size = libspdm_get_req_pqc_asym_signature_size(
                 spdm_context->connection_info.algorithm.req_pqc_asym_alg);
-            if (((algo_size == 0) && (pqc_algo_size == 0)) ||
-                ((algo_size != 0) && (pqc_algo_size != 0))) {
+            if (((algo_size != 0) + (pqc_algo_size != 0) +
+                 (spdm_context->connection_info.algorithm.req_hybrid_asym_alg != 0)) != 1) {
                 return libspdm_generate_error_response(
                     spdm_context,
                     SPDM_ERROR_CODE_INVALID_REQUEST, 0,
@@ -1109,6 +1134,11 @@ libspdm_return_t libspdm_get_response_algorithms(libspdm_context_t *spdm_context
         spdm_context->connection_info.algorithm.req_pqc_asym_alg = 0;
         spdm_context->connection_info.algorithm.kem_alg = 0;
     }
+    if (spdm_request->header.spdm_version < SPDM_MESSAGE_VERSION_15) {
+        spdm_context->connection_info.algorithm.hybrid_asym_algo = 0;
+        spdm_context->connection_info.algorithm.req_hybrid_asym_alg = 0;
+        spdm_context->connection_info.algorithm.hybrid_kem_alg = 0;
+    }
 
     status = libspdm_append_message_a(spdm_context, spdm_request, spdm_request_size);
     if (LIBSPDM_STATUS_IS_ERROR(status)) {
@@ -1140,6 +1170,12 @@ libspdm_return_t libspdm_get_response_algorithms(libspdm_context_t *spdm_context
                    spdm_context->connection_info.algorithm.req_pqc_asym_alg));
     LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO, "kem - 0x%04x\n",
                    spdm_context->connection_info.algorithm.kem_alg));
+    LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO, "hybrid_asym - 0x%08x\n",
+                   spdm_context->connection_info.algorithm.hybrid_asym_algo));
+    LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO, "req_hybrid_asym - 0x%08x\n",
+                   spdm_context->connection_info.algorithm.req_hybrid_asym_alg));
+    LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO, "hybrid_kem - 0x%08x\n",
+                   spdm_context->connection_info.algorithm.hybrid_kem_alg));
 
     /* -=[Update State Phase]=- */
     libspdm_set_connection_state(spdm_context, LIBSPDM_CONNECTION_STATE_NEGOTIATED);

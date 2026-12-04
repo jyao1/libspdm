@@ -3523,6 +3523,176 @@ static void rsp_algorithms_case40(void **state)
                      SPDM_ALGORITHMS);
 }
 
+#if LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT
+/**
+ * Test 41: SPDM 1.5 Responder handles the HybridAsymAlg structure table, which has a 6-byte fixed
+ *          algorithm field, and selects between the traditional and the hybrid algorithm.
+ * Expected behavior: the Responder selects the traditional algorithm, or the hybrid algorithm if
+ *                    PQC-first, and rejects a hybrid table with a 2-byte fixed algorithm field.
+ **/
+static void rsp_algorithms_case41(void **state)
+{
+    libspdm_return_t status;
+    libspdm_test_context_t *spdm_test_context;
+    libspdm_context_t *spdm_context;
+    size_t response_size;
+    uint8_t response[LIBSPDM_MAX_SPDM_MSG_SIZE];
+    uint8_t request[sizeof(spdm_negotiate_algorithms_request_t) +
+                    sizeof(spdm_negotiate_algorithms_common_pqc_struct_table_15_t)];
+    spdm_negotiate_algorithms_request_t *spdm_request;
+    spdm_negotiate_algorithms_common_pqc_struct_table_15_t *table;
+    spdm_algorithms_response_t *spdm_response;
+    spdm_negotiate_algorithms_common_pqc_struct_table_15_t *response_table;
+
+    spdm_test_context = *state;
+    spdm_context = spdm_test_context->spdm_context;
+    spdm_test_context->case_id = 0x29;
+    libspdm_zero_mem(&spdm_context->connection_info.algorithm,
+                     sizeof(spdm_context->connection_info.algorithm));
+    spdm_context->connection_info.version = SPDM_MESSAGE_VERSION_15 <<
+                                            SPDM_VERSION_NUMBER_SHIFT_BIT;
+    spdm_context->connection_info.connection_state = LIBSPDM_CONNECTION_STATE_AFTER_CAPABILITIES;
+    spdm_context->connection_info.capability.flags = 0;
+    spdm_context->local_context.capability.flags = SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_CERT_CAP;
+    spdm_context->local_context.algorithm.base_hash_algo = m_libspdm_use_hash_algo;
+    spdm_context->local_context.algorithm.base_asym_algo = m_libspdm_use_asym_algo;
+    spdm_context->local_context.algorithm.measurement_spec = 0;
+    spdm_context->local_context.algorithm.measurement_hash_algo = 0;
+    spdm_context->local_context.algorithm.hybrid_asym_algo =
+        SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384 |
+        SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ED448;
+
+    libspdm_zero_mem(request, sizeof(request));
+    spdm_request = (void *)request;
+    spdm_request->header.spdm_version = SPDM_MESSAGE_VERSION_15;
+    spdm_request->header.request_response_code = SPDM_NEGOTIATE_ALGORITHMS;
+    spdm_request->header.param1 = 1;
+    spdm_request->length = sizeof(request);
+    spdm_request->base_asym_algo = m_libspdm_use_asym_algo;
+    spdm_request->base_hash_algo = m_libspdm_use_hash_algo;
+    table = (void *)(spdm_request + 1);
+    table->alg_type = SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG;
+    table->alg_count = 0x60;
+    table->alg_supported = SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384 |
+                           SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ED448;
+
+    /* Traditional first: the hybrid algorithm is not selected. */
+    spdm_context->local_context.algorithm.pqc_first = false;
+    response_size = sizeof(response);
+    status = libspdm_get_response_algorithms(spdm_context, sizeof(request), request,
+                                             &response_size, response);
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+    spdm_response = (void *)response;
+    assert_int_equal(spdm_response->header.request_response_code, SPDM_ALGORITHMS);
+    assert_int_equal(spdm_response->base_asym_sel, m_libspdm_use_asym_algo);
+    assert_int_equal(response_size, sizeof(spdm_algorithms_response_t) +
+                     sizeof(spdm_negotiate_algorithms_common_pqc_struct_table_15_t));
+    assert_int_equal(spdm_response->length, response_size);
+    response_table = (void *)(spdm_response + 1);
+    assert_int_equal(response_table->alg_type,
+                     SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG);
+    assert_int_equal(response_table->alg_count, 0x60);
+    assert_int_equal(response_table->alg_supported, 0);
+    assert_int_equal(spdm_context->connection_info.algorithm.hybrid_asym_algo, 0);
+
+    /* PQC first: the hybrid algorithm is selected. */
+    spdm_context->connection_info.connection_state = LIBSPDM_CONNECTION_STATE_AFTER_CAPABILITIES;
+    spdm_context->local_context.algorithm.pqc_first = true;
+    libspdm_reset_message_a(spdm_context);
+    response_size = sizeof(response);
+    status = libspdm_get_response_algorithms(spdm_context, sizeof(request), request,
+                                             &response_size, response);
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+    spdm_response = (void *)response;
+    assert_int_equal(spdm_response->header.request_response_code, SPDM_ALGORITHMS);
+    assert_int_equal(spdm_response->base_asym_sel, 0);
+    response_table = (void *)(spdm_response + 1);
+    assert_int_equal(response_table->alg_supported,
+                     SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384);
+    assert_int_equal(spdm_context->connection_info.algorithm.hybrid_asym_algo,
+                     SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384);
+    assert_int_equal(spdm_context->connection_info.connection_state,
+                     LIBSPDM_CONNECTION_STATE_NEGOTIATED);
+
+    /* A hybrid table with a 2-byte fixed algorithm field is invalid in SPDM 1.5. */
+    spdm_context->connection_info.connection_state = LIBSPDM_CONNECTION_STATE_AFTER_CAPABILITIES;
+    libspdm_reset_message_a(spdm_context);
+    table->alg_count = 0x20;
+    spdm_request->length = sizeof(spdm_negotiate_algorithms_request_t) + 4;
+    response_size = sizeof(response);
+    status = libspdm_get_response_algorithms(spdm_context, spdm_request->length, request,
+                                             &response_size, response);
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+    spdm_response = (void *)response;
+    assert_int_equal(spdm_response->header.request_response_code, SPDM_ERROR);
+    assert_int_equal(spdm_response->header.param1, SPDM_ERROR_CODE_INVALID_REQUEST);
+}
+#endif
+
+/**
+ * Test 42: SPDM 1.5 Requester sends the HybridAsymAlg table with AlgSupported set to zero.
+ * Expected behavior: the Responder accepts it, selects no hybrid algorithm and echoes a zero
+ *                    selection.
+ **/
+static void rsp_algorithms_case42(void **state)
+{
+    libspdm_return_t status;
+    libspdm_test_context_t *spdm_test_context;
+    libspdm_context_t *spdm_context;
+    size_t response_size;
+    uint8_t response[LIBSPDM_MAX_SPDM_MSG_SIZE];
+    uint8_t request[sizeof(spdm_negotiate_algorithms_request_t) +
+                    sizeof(spdm_negotiate_algorithms_common_pqc_struct_table_15_t)];
+    spdm_negotiate_algorithms_request_t *spdm_request;
+    spdm_negotiate_algorithms_common_pqc_struct_table_15_t *table;
+    spdm_algorithms_response_t *spdm_response;
+    spdm_negotiate_algorithms_common_pqc_struct_table_15_t *response_table;
+
+    spdm_test_context = *state;
+    spdm_context = spdm_test_context->spdm_context;
+    spdm_test_context->case_id = 0x2A;
+    libspdm_zero_mem(&spdm_context->connection_info.algorithm,
+                     sizeof(spdm_context->connection_info.algorithm));
+    spdm_context->connection_info.version = SPDM_MESSAGE_VERSION_15 <<
+                                            SPDM_VERSION_NUMBER_SHIFT_BIT;
+    spdm_context->connection_info.connection_state = LIBSPDM_CONNECTION_STATE_AFTER_CAPABILITIES;
+    spdm_context->connection_info.capability.flags = 0;
+    spdm_context->local_context.capability.flags = SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_CERT_CAP;
+    spdm_context->local_context.algorithm.base_hash_algo = m_libspdm_use_hash_algo;
+    spdm_context->local_context.algorithm.base_asym_algo = m_libspdm_use_asym_algo;
+    spdm_context->local_context.algorithm.measurement_spec = 0;
+    spdm_context->local_context.algorithm.measurement_hash_algo = 0;
+    spdm_context->local_context.algorithm.hybrid_asym_algo =
+        SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384;
+    spdm_context->local_context.algorithm.pqc_first = true;
+
+    libspdm_zero_mem(request, sizeof(request));
+    spdm_request = (void *)request;
+    spdm_request->header.spdm_version = SPDM_MESSAGE_VERSION_15;
+    spdm_request->header.request_response_code = SPDM_NEGOTIATE_ALGORITHMS;
+    spdm_request->header.param1 = 1;
+    spdm_request->length = sizeof(request);
+    spdm_request->base_asym_algo = m_libspdm_use_asym_algo;
+    spdm_request->base_hash_algo = m_libspdm_use_hash_algo;
+    table = (void *)(spdm_request + 1);
+    table->alg_type = SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG;
+    table->alg_count = 0x60;
+    table->alg_supported = 0;
+
+    response_size = sizeof(response);
+    status = libspdm_get_response_algorithms(spdm_context, sizeof(request), request,
+                                             &response_size, response);
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+    spdm_response = (void *)response;
+    assert_int_equal(spdm_response->header.request_response_code, SPDM_ALGORITHMS);
+    assert_int_equal(spdm_response->base_asym_sel, m_libspdm_use_asym_algo);
+    response_table = (void *)(spdm_response + 1);
+    assert_int_equal(response_table->alg_type,
+                     SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG);
+    assert_int_equal(response_table->alg_supported, 0);
+    assert_int_equal(spdm_context->connection_info.algorithm.hybrid_asym_algo, 0);
+}
+
 int libspdm_rsp_algorithms_test(void)
 {
     const struct CMUnitTest test_cases[] = {
@@ -3601,6 +3771,11 @@ int libspdm_rsp_algorithms_test(void)
         cmocka_unit_test(rsp_algorithms_case39),
         /* EP_INFO_CAP_SIG needs a hash and a signing algorithm */
         cmocka_unit_test(rsp_algorithms_case40),
+#if LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT
+        cmocka_unit_test(rsp_algorithms_case41),
+#endif
+        /* HybridAsymAlg table with AlgSupported == 0 is accepted */
+        cmocka_unit_test(rsp_algorithms_case42),
     };
 
     m_libspdm_negotiate_algorithms_request1.base_asym_algo = m_libspdm_use_asym_algo;

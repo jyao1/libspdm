@@ -518,6 +518,45 @@ libspdm_return_t libspdm_set_data(void *spdm_context, libspdm_data_type_t data_t
             return LIBSPDM_STATUS_INVALID_PARAMETER;
         }
         break;
+    case LIBSPDM_DATA_HYBRID_ASYM_ALGO:
+        if (data_size != sizeof(uint32_t)) {
+            return LIBSPDM_STATUS_INVALID_PARAMETER;
+        }
+        data32 = libspdm_read_uint32((const uint8_t *)data);
+        if (parameter->location == LIBSPDM_DATA_LOCATION_CONNECTION) {
+            context->connection_info.algorithm.hybrid_asym_algo = data32;
+        } else if (parameter->location == LIBSPDM_DATA_LOCATION_LOCAL) {
+            context->local_context.algorithm.hybrid_asym_algo = data32;
+        } else {
+            return LIBSPDM_STATUS_INVALID_PARAMETER;
+        }
+        break;
+    case LIBSPDM_DATA_REQ_HYBRID_ASYM_ALG:
+        if (data_size != sizeof(uint32_t)) {
+            return LIBSPDM_STATUS_INVALID_PARAMETER;
+        }
+        data32 = libspdm_read_uint32((const uint8_t *)data);
+        if (parameter->location == LIBSPDM_DATA_LOCATION_CONNECTION) {
+            context->connection_info.algorithm.req_hybrid_asym_alg = data32;
+        } else if (parameter->location == LIBSPDM_DATA_LOCATION_LOCAL) {
+            context->local_context.algorithm.req_hybrid_asym_alg = data32;
+        } else {
+            return LIBSPDM_STATUS_INVALID_PARAMETER;
+        }
+        break;
+    case LIBSPDM_DATA_HYBRID_KEM_ALG:
+        if (data_size != sizeof(uint32_t)) {
+            return LIBSPDM_STATUS_INVALID_PARAMETER;
+        }
+        data32 = libspdm_read_uint32((const uint8_t *)data);
+        if (parameter->location == LIBSPDM_DATA_LOCATION_CONNECTION) {
+            context->connection_info.algorithm.hybrid_kem_alg = data32;
+        } else if (parameter->location == LIBSPDM_DATA_LOCATION_LOCAL) {
+            context->local_context.algorithm.hybrid_kem_alg = data32;
+        } else {
+            return LIBSPDM_STATUS_INVALID_PARAMETER;
+        }
+        break;
     case LIBSPDM_DATA_ALGO_PRIORITY_PQC_FIRST:
         if (data_size != sizeof(bool)) {
             return LIBSPDM_STATUS_INVALID_PARAMETER;
@@ -1043,6 +1082,27 @@ libspdm_return_t libspdm_get_data(void *spdm_context, libspdm_data_type_t data_t
         }
         target_data_size = sizeof(uint32_t);
         target_data = &context->connection_info.algorithm.kem_alg;
+        break;
+    case LIBSPDM_DATA_HYBRID_ASYM_ALGO:
+        if (parameter->location != LIBSPDM_DATA_LOCATION_CONNECTION) {
+            return LIBSPDM_STATUS_INVALID_PARAMETER;
+        }
+        target_data_size = sizeof(uint32_t);
+        target_data = &context->connection_info.algorithm.hybrid_asym_algo;
+        break;
+    case LIBSPDM_DATA_REQ_HYBRID_ASYM_ALG:
+        if (parameter->location != LIBSPDM_DATA_LOCATION_CONNECTION) {
+            return LIBSPDM_STATUS_INVALID_PARAMETER;
+        }
+        target_data_size = sizeof(uint32_t);
+        target_data = &context->connection_info.algorithm.req_hybrid_asym_alg;
+        break;
+    case LIBSPDM_DATA_HYBRID_KEM_ALG:
+        if (parameter->location != LIBSPDM_DATA_LOCATION_CONNECTION) {
+            return LIBSPDM_STATUS_INVALID_PARAMETER;
+        }
+        target_data_size = sizeof(uint32_t);
+        target_data = &context->connection_info.algorithm.hybrid_kem_alg;
         break;
     case LIBSPDM_DATA_CONNECTION_STATE:
         if (parameter->location != LIBSPDM_DATA_LOCATION_CONNECTION) {
