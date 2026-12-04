@@ -2984,6 +2984,7 @@ static const libspdm_test_data_item_t m_libspdm_test_wrong_size_items[] = {
     { LIBSPDM_DATA_REQ_PQC_ASYM_ALG, LIBSPDM_DATA_LOCATION_CONNECTION, sizeof(uint16_t), 0 },
     { LIBSPDM_DATA_KEM_ALG, LIBSPDM_DATA_LOCATION_CONNECTION, sizeof(uint16_t), 0 },
     { LIBSPDM_DATA_ALGO_PRIORITY_PQC_FIRST, LIBSPDM_DATA_LOCATION_LOCAL, sizeof(uint32_t), 0 },
+    { LIBSPDM_DATA_ALGO_PRIORITY_ALL, LIBSPDM_DATA_LOCATION_LOCAL, sizeof(uint32_t), 0 },
     { LIBSPDM_DATA_CONNECTION_STATE, LIBSPDM_DATA_LOCATION_CONNECTION, sizeof(uint8_t), 0 },
     { LIBSPDM_DATA_RESPONSE_STATE, LIBSPDM_DATA_LOCATION_LOCAL, sizeof(uint8_t), 0 },
     { LIBSPDM_DATA_LOCAL_SUPPORTED_SLOT_MASK, LIBSPDM_DATA_LOCATION_LOCAL, sizeof(uint16_t), 0 },
@@ -3034,6 +3035,7 @@ static const libspdm_test_data_item_t m_libspdm_test_set_wrong_location_items[] 
     { LIBSPDM_DATA_REQ_PQC_ASYM_ALG, LIBSPDM_DATA_LOCATION_SESSION, sizeof(uint32_t), 0 },
     { LIBSPDM_DATA_KEM_ALG, LIBSPDM_DATA_LOCATION_SESSION, sizeof(uint32_t), 0 },
     { LIBSPDM_DATA_ALGO_PRIORITY_PQC_FIRST, LIBSPDM_DATA_LOCATION_CONNECTION, sizeof(bool), 0 },
+    { LIBSPDM_DATA_ALGO_PRIORITY_ALL, LIBSPDM_DATA_LOCATION_CONNECTION, sizeof(uint8_t), 0 },
     { LIBSPDM_DATA_CONNECTION_STATE, LIBSPDM_DATA_LOCATION_LOCAL,
       sizeof(libspdm_connection_state_t), 0 },
 #if LIBSPDM_CERT_PARSE_SUPPORT
@@ -3157,6 +3159,7 @@ static const libspdm_test_data_item_t m_libspdm_test_write_only_items[] = {
     { LIBSPDM_DATA_SECURED_MESSAGE_VERSION, LIBSPDM_DATA_LOCATION_LOCAL, 0, 0 },
     { LIBSPDM_DATA_CAPABILITY_RTT_US, LIBSPDM_DATA_LOCATION_LOCAL, 0, 0 },
     { LIBSPDM_DATA_ALGO_PRIORITY_PQC_FIRST, LIBSPDM_DATA_LOCATION_LOCAL, 0, 0 },
+    { LIBSPDM_DATA_ALGO_PRIORITY_ALL, LIBSPDM_DATA_LOCATION_LOCAL, 0, 0 },
     { LIBSPDM_DATA_PEER_PUBLIC_ROOT_CERT, LIBSPDM_DATA_LOCATION_LOCAL, 0, 0 },
     { LIBSPDM_DATA_LOCAL_PUBLIC_CERT_CHAIN, LIBSPDM_DATA_LOCATION_LOCAL, 0, 0 },
     { LIBSPDM_DATA_LOCAL_SUPPORTED_SLOT_MASK, LIBSPDM_DATA_LOCATION_LOCAL, 0, 0 },
@@ -3301,6 +3304,8 @@ static void libspdm_test_set_data_local_items_case36(void **state)
                                 &local_context->algorithm.kem_alg);
     libspdm_test_set_local_item(spdm_context, LIBSPDM_DATA_ALGO_PRIORITY_PQC_FIRST, 0,
                                 sizeof(bool), true, &local_context->algorithm.pqc_first);
+    libspdm_test_set_local_item(spdm_context, LIBSPDM_DATA_ALGO_PRIORITY_ALL, 0,
+                                sizeof(uint8_t), 2, &local_context->algorithm.algo_priority);
     libspdm_test_set_local_item(spdm_context, LIBSPDM_DATA_LOCAL_SUPPORTED_SLOT_MASK, 0,
                                 sizeof(uint8_t), 0x03, &local_context->local_supported_slot_mask);
     libspdm_test_set_local_item(spdm_context, LIBSPDM_DATA_LOCAL_KEY_PAIR_ID, 1,
