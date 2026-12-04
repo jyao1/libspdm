@@ -60,6 +60,9 @@ typedef enum {
     LIBSPDM_DATA_PQC_ASYM_ALGO,
     LIBSPDM_DATA_REQ_PQC_ASYM_ALG,
     LIBSPDM_DATA_KEM_ALG,
+    LIBSPDM_DATA_HYBRID_ASYM_ALGO,
+    LIBSPDM_DATA_REQ_HYBRID_ASYM_ALG,
+    LIBSPDM_DATA_HYBRID_KEM_ALG,
 
     /* Connection State */
     LIBSPDM_DATA_CONNECTION_STATE,
@@ -161,6 +164,18 @@ typedef enum {
     /* Control responder to use PQC first or traditional first,
      * if both PQC and traditional are supported by both requester and responder. */
     LIBSPDM_DATA_ALGO_PRIORITY_PQC_FIRST,
+
+    /* Control responder to select a hybrid algorithm (uint8_t).
+     * 0: do not select a hybrid algorithm.
+     *    Only LIBSPDM_DATA_ALGO_PRIORITY_PQC_FIRST decides between PQC and traditional.
+     * 1: order: hybrid > pqc > basic
+     * 2: order: hybrid > basic > pqc
+     * 3: order: pqc > hybrid > basic
+     * 4: order: pqc > basic > hybrid
+     * 5: order: basic > hybrid > pqc
+     * 6: order: basic > pqc > hybrid
+     * other: reserved */
+    LIBSPDM_DATA_ALGO_PRIORITY_ALL,
 
     /* The Requester's certificate slot to be used for session-based mutual authentication.
      * It is conveyed to the Requester in the final ENCAPSULATED_RESPONSE_ACK of the flow, and is
