@@ -166,7 +166,7 @@
  * is not meant to be configured by the Integrator.
  */
 #ifndef LIBSPDM_MAX_VERSION_COUNT
-#define LIBSPDM_MAX_VERSION_COUNT 5
+#define LIBSPDM_MAX_VERSION_COUNT 6
 #endif
 
 #if LIBSPDM_ENABLE_CAPABILITY_PSK_CAP

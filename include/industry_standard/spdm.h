@@ -13,8 +13,8 @@
 
 #pragma pack(1)
 
-/* Encompasses SPDM specification versions 1.0, 1.1, 1.2, 1.3, 1.4 */
-#define SPDM_MAX_VERSION_COUNT 5
+/* Encompasses SPDM specification versions 1.0, 1.1, 1.2, 1.3, 1.4, 1.5 */
+#define SPDM_MAX_VERSION_COUNT 6
 #define SPDM_MAX_SLOT_COUNT 8
 #define SPDM_MAX_OPAQUE_DATA_SIZE 1024
 #define SPDM_MAX_CSR_TRACKING_TAG 7
@@ -118,6 +118,7 @@ typedef struct {
 #define SPDM_MESSAGE_VERSION_12 0x12
 #define SPDM_MESSAGE_VERSION_13 0x13
 #define SPDM_MESSAGE_VERSION_14 0x14
+#define SPDM_MESSAGE_VERSION_15 0x15
 #define SPDM_MESSAGE_VERSION SPDM_MESSAGE_VERSION_10
 
 /* SPDM GET_VERSION request */
@@ -160,6 +161,11 @@ typedef uint16_t spdm_version_number_t;
 #define SPDM_VERSION_1_4_SIGNING_PREFIX_CONTEXT_SIZE \
     (sizeof(SPDM_VERSION_1_4_SIGNING_PREFIX_CONTEXT) - 1)
 #define SPDM_VERSION_1_4_SIGNING_CONTEXT_SIZE 100
+
+#define SPDM_VERSION_1_5_SIGNING_PREFIX_CONTEXT "dmtf-spdm-v1.5.*"
+#define SPDM_VERSION_1_5_SIGNING_PREFIX_CONTEXT_SIZE \
+    (sizeof(SPDM_VERSION_1_5_SIGNING_PREFIX_CONTEXT) - 1)
+#define SPDM_VERSION_1_5_SIGNING_CONTEXT_SIZE 100
 
 /* SPDM GET_CAPABILITIES request */
 typedef struct {
@@ -1748,6 +1754,7 @@ typedef struct {
 #define SPDM_VERSION_1_2_BIN_CONCAT_LABEL "spdm1.2 "
 #define SPDM_VERSION_1_3_BIN_CONCAT_LABEL "spdm1.3 "
 #define SPDM_VERSION_1_4_BIN_CONCAT_LABEL "spdm1.4 "
+#define SPDM_VERSION_1_5_BIN_CONCAT_LABEL "spdm1.5 "
 #define SPDM_BIN_STR_0_LABEL "derived"
 #define SPDM_BIN_STR_1_LABEL "req hs data"
 #define SPDM_BIN_STR_2_LABEL "rsp hs data"
