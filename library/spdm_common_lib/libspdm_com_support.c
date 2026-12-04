@@ -324,6 +324,12 @@ uint32_t libspdm_mask_capability_flags(libspdm_context_t *spdm_context,
         } else {
             return (flags & SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_14_MASK);
         }
+    case SPDM_MESSAGE_VERSION_15:
+        if (is_request_flags) {
+            return (flags & SPDM_GET_CAPABILITIES_REQUEST_FLAGS_15_MASK);
+        } else {
+            return (flags & SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_15_MASK);
+        }
     default:
         LIBSPDM_ASSERT(false);
         return 0;
@@ -346,6 +352,12 @@ uint16_t libspdm_mask_capability_ext_flags(libspdm_context_t *spdm_context,
             return 0;
         } else {
             return (ext_flags & SPDM_GET_CAPABILITIES_EXTENDED_RESPONSE_FLAGS_14_MASK);
+        }
+    case SPDM_MESSAGE_VERSION_15:
+        if (is_request_flags) {
+            return (ext_flags & SPDM_GET_CAPABILITIES_EXTENDED_REQUEST_FLAGS_15_MASK);
+        } else {
+            return (ext_flags & SPDM_GET_CAPABILITIES_EXTENDED_RESPONSE_FLAGS_15_MASK);
         }
     default:
         LIBSPDM_ASSERT(false);
