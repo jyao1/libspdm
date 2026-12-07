@@ -135,6 +135,41 @@ extern bool libspdm_update_local_cert_chain(
     uint8_t cert_model,
     bool *need_reset,
     bool *is_busy);
+
+/**
+ * Update the local certificate chain for a traditional, a PQC or a hybrid asymmetric algorithm.
+ *
+ * libspdm calls this function instead of libspdm_update_local_cert_chain, if a hybrid asymmetric
+ * algorithm is enabled. The parameters are those of libspdm_update_local_cert_chain, and the hybrid
+ * asymmetric algorithm. Only one of base_asym_algo, pqc_asym_algo and hybrid_asym_algo is not 0.
+ *
+ * For a hybrid asymmetric algorithm, cert_chain holds two certificate chains, the PQC one followed
+ * by the traditional one, each with its own spdm_cert_chain_t header and root hash, and the slot
+ * must store both.
+ *
+ * @param[in]      hybrid_asym_algo  Indicates the negotiated hybrid signing algorithm, which is a
+ *                                   SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_* value.
+ *
+ * @retval true   The certificate chain was successfully written.
+ * @retval false  Failed to update the local certificate chain or store the new chain.
+ **/
+extern bool libspdm_update_local_cert_chain_hybrid(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t slot_id,
+    uint8_t key_pair_id,
+    uint32_t base_hash_algo,
+    uint32_t base_asym_algo,
+    uint32_t pqc_asym_algo,
+    uint32_t hybrid_asym_algo,
+    size_t hash_size,
+    const void *old_cert_chain,
+    size_t old_cert_chain_size,
+    const void *cert_chain,
+    size_t *cert_chain_size,
+    uint8_t cert_model,
+    bool *need_reset,
+    bool *is_busy);
 #endif /* LIBSPDM_ENABLE_CAPABILITY_SET_CERT_CAP */
 
 #endif /* RESPONDER_SETCERTLIB_H */

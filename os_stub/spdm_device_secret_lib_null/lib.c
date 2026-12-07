@@ -282,6 +282,27 @@ bool libspdm_update_local_cert_chain(
 {
     return false;
 }
+
+bool libspdm_update_local_cert_chain_hybrid(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t slot_id,
+    uint8_t key_pair_id,
+    uint32_t base_hash_algo,
+    uint32_t base_asym_algo,
+    uint32_t pqc_asym_algo,
+    uint32_t hybrid_asym_algo,
+    size_t hash_size,
+    const void *old_cert_chain,
+    size_t old_cert_chain_size,
+    const void *cert_chain,
+    size_t *cert_chain_size,
+    uint8_t cert_model,
+    bool *need_reset,
+    bool *is_busy)
+{
+    return false;
+}
 #endif /* LIBSPDM_ENABLE_CAPABILITY_SET_CERT_CAP */
 
 #if LIBSPDM_ENABLE_CAPABILITY_CSR_CAP

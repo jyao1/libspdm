@@ -115,7 +115,7 @@ uint32_t libspdm_get_cert_chain_slot_storage_size(
  * chain that the previous call installed, even if the Integrator has since replaced it. */
 static uint8_t *m_libspdm_installed_cert_chain[SPDM_MAX_SLOT_COUNT];
 
-bool libspdm_update_local_cert_chain(
+bool libspdm_update_local_cert_chain_hybrid(
     void *spdm_context,
     const uint32_t *session_id,
     uint8_t slot_id,
@@ -123,6 +123,7 @@ bool libspdm_update_local_cert_chain(
     uint32_t base_hash_algo,
     uint32_t base_asym_algo,
     uint32_t pqc_asym_algo,
+    uint32_t hybrid_asym_algo,
     size_t hash_size,
     const void *old_cert_chain,
     size_t old_cert_chain_size,
@@ -304,5 +305,28 @@ set_cert:
     m_libspdm_installed_cert_chain[slot_id] = new_buffer;
 
     return true;
+}
+
+bool libspdm_update_local_cert_chain(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t slot_id,
+    uint8_t key_pair_id,
+    uint32_t base_hash_algo,
+    uint32_t base_asym_algo,
+    uint32_t pqc_asym_algo,
+    size_t hash_size,
+    const void *old_cert_chain,
+    size_t old_cert_chain_size,
+    const void *cert_chain,
+    size_t *cert_chain_size,
+    uint8_t cert_model,
+    bool *need_reset,
+    bool *is_busy)
+{
+    return libspdm_update_local_cert_chain_hybrid(
+        spdm_context, session_id, slot_id, key_pair_id, base_hash_algo, base_asym_algo,
+        pqc_asym_algo, 0, hash_size, old_cert_chain, old_cert_chain_size, cert_chain,
+        cert_chain_size, cert_model, need_reset, is_busy);
 }
 #endif /* LIBSPDM_ENABLE_CAPABILITY_SET_CERT_CAP */
