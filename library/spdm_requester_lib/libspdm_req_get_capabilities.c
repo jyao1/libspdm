@@ -365,7 +365,12 @@ static libspdm_return_t libspdm_try_get_capabilities(libspdm_context_t *spdm_con
         (spdm_request->header.param1 & SPDM_GET_CAPABILITIES_REQUEST_PARAM1_SUPPORTED_ALGORITHMS) &&
         (spdm_response->header.param1 & SPDM_CAPABILITIES_RESPONSE_PARAM1_SUPPORTED_ALGORITHMS)) {
         spdm_supported_algorithms_block_t *supported_algorithms;
-        uint32_t expected_block_length;
+        uint32_t tables_offset;
+        const uint8_t *table;
+        size_t table_size;
+        size_t this_size;
+        uint8_t fixed_alg_size;
+        uint8_t index;
 
         /* Minimum size guard: must fit the fixed block header before reading length/counts. */
         if (spdm_response_size < sizeof(spdm_capabilities_response_t) +
@@ -388,14 +393,40 @@ static libspdm_return_t libspdm_try_get_capabilities(libspdm_context_t *spdm_con
             goto receive_done;
         }
 
-        /* Length/count coherence: length must equal fixed block + all dynamic sub-arrays. */
-        expected_block_length =
+        /* Length/count coherence: length must equal fixed block + all dynamic sub-arrays. The
+         * algorithm structure tables have variable sizes, so each one is parsed. */
+        tables_offset =
             (uint32_t)sizeof(spdm_supported_algorithms_block_t) +
             (uint32_t)supported_algorithms->ext_asym_count * sizeof(spdm_extended_algorithm_t) +
-            (uint32_t)supported_algorithms->ext_hash_count * sizeof(spdm_extended_algorithm_t) +
-            (uint32_t)supported_algorithms->param1 *
-            sizeof(spdm_negotiate_algorithms_common_struct_table_t);
-        if (supported_algorithms->length != expected_block_length) {
+            (uint32_t)supported_algorithms->ext_hash_count * sizeof(spdm_extended_algorithm_t);
+        if (supported_algorithms->length < tables_offset) {
+            status = LIBSPDM_STATUS_INVALID_MSG_FIELD;
+            goto receive_done;
+        }
+        table = (const uint8_t *)supported_algorithms + tables_offset;
+        table_size = supported_algorithms->length - tables_offset;
+        for (index = 0; index < supported_algorithms->param1; index++) {
+            if (table_size < 2) {
+                status = LIBSPDM_STATUS_INVALID_MSG_FIELD;
+                goto receive_done;
+            }
+            /* The size of the table is determined by its AlgType and the SPDM version. */
+            fixed_alg_size = libspdm_get_struct_table_fixed_alg_size(
+                spdm_response->header.spdm_version, table[0]);
+            this_size = 2 + (size_t)fixed_alg_size + sizeof(uint32_t) * (table[1] & 0xF);
+            if (table_size < this_size) {
+                status = LIBSPDM_STATUS_INVALID_MSG_FIELD;
+                goto receive_done;
+            }
+            /* AlgCount must report the same fixed algorithm size. */
+            if (((table[1] >> 4) & 0xF) != fixed_alg_size) {
+                status = LIBSPDM_STATUS_INVALID_MSG_FIELD;
+                goto receive_done;
+            }
+            table += this_size;
+            table_size -= this_size;
+        }
+        if (table_size != 0) {
             status = LIBSPDM_STATUS_INVALID_MSG_FIELD;
             goto receive_done;
         }

@@ -201,6 +201,8 @@ static libspdm_return_t send_message(
                              request_header, m_libspdm_local_buffer_size);
         }
         return LIBSPDM_STATUS_SUCCESS;
+    case 0x36:
+        return LIBSPDM_STATUS_SUCCESS;
     default:
         return LIBSPDM_STATUS_SEND_FAIL;
     }
@@ -1739,6 +1741,65 @@ static libspdm_return_t receive_message(
                                                   response_size, response);
         }
         return LIBSPDM_STATUS_SUCCESS;
+    case 0x36: {
+        spdm_capabilities_response_t *spdm_response;
+        spdm_supported_algorithms_block_t *supported_algorithms;
+        uint8_t *table;
+        size_t table_size;
+        size_t spdm_response_size;
+        size_t transport_header_size;
+
+        /* DHE (2-byte field), ReqPqcAsym (6-byte field) and HybridAsym (6-byte field). */
+        table_size = sizeof(spdm_negotiate_algorithms_common_struct_table_t) +
+                     2 * sizeof(spdm_negotiate_algorithms_common_pqc_struct_table_15_t);
+        spdm_response_size = sizeof(spdm_capabilities_response_t) +
+                             sizeof(spdm_supported_algorithms_block_t) + table_size;
+        transport_header_size = LIBSPDM_TEST_TRANSPORT_HEADER_SIZE;
+        spdm_response = (void *)((uint8_t *)*response + transport_header_size);
+
+        libspdm_zero_mem(spdm_response, spdm_response_size);
+        spdm_response->header.spdm_version = SPDM_MESSAGE_VERSION_15;
+        spdm_response->header.request_response_code = SPDM_CAPABILITIES;
+        spdm_response->header.param1 =
+            SPDM_CAPABILITIES_RESPONSE_PARAM1_SUPPORTED_ALGORITHMS;
+        spdm_response->header.param2 = 0;
+        spdm_response->ct_exponent = 0;
+        spdm_response->flags = LIBSPDM_DEFAULT_CAPABILITY_RESPONSE_FLAG_VERSION_13;
+        spdm_response->data_transfer_size = LIBSPDM_DATA_TRANSFER_SIZE;
+        spdm_response->max_spdm_msg_size = LIBSPDM_MAX_SPDM_MSG_SIZE;
+        spdm_response->ext_flags = 0;
+
+        supported_algorithms = (spdm_supported_algorithms_block_t *)(
+            (uint8_t *)spdm_response + sizeof(spdm_capabilities_response_t));
+        supported_algorithms->param1 = 3;
+        supported_algorithms->param2 = 0;
+        supported_algorithms->length = (uint16_t)(sizeof(spdm_supported_algorithms_block_t) +
+                                                  table_size);
+        supported_algorithms->measurement_specification = SPDM_MEASUREMENT_SPECIFICATION_DMTF;
+        supported_algorithms->other_params_support = 0;
+        supported_algorithms->base_asym_algo = m_libspdm_use_asym_algo;
+        supported_algorithms->base_hash_algo = m_libspdm_use_hash_algo;
+        supported_algorithms->mel_specification = SPDM_MEL_SPECIFICATION_DMTF;
+
+        table = (uint8_t *)(supported_algorithms + 1);
+        table += libspdm_write_struct_table(
+            SPDM_MESSAGE_VERSION_15, SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE,
+            SPDM_ALGORITHMS_DHE_NAMED_GROUP_SECP_256_R1, table);
+        table += libspdm_write_struct_table(
+            SPDM_MESSAGE_VERSION_15,
+            SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG,
+            SPDM_ALGORITHMS_PQC_ASYM_ALGO_ML_DSA_87, table);
+        libspdm_write_struct_table(
+            SPDM_MESSAGE_VERSION_15,
+            SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG,
+            SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384, table);
+
+        libspdm_transport_test_encode_message(spdm_context, NULL, false,
+                                              false, spdm_response_size,
+                                              spdm_response,
+                                              response_size, response);
+    }
+        return LIBSPDM_STATUS_SUCCESS;
     default:
         return LIBSPDM_STATUS_RECEIVE_FAIL;
     }
@@ -2986,6 +3047,44 @@ static void req_get_capabilities_case48(void **state)
     #endif /* LIBSPDM_RESPOND_IF_READY_SUPPORT */
 }
 
+/**
+ * Test 49: CAPABILITIES request succeeds in SPDM 1.5 and returns SupportedAlgorithms data whose
+ *          ReqPqcAsym and HybridAsym tables have a 6-byte fixed algorithm field.
+ * Expected behavior: returns with status LIBSPDM_STATUS_SUCCESS.
+ **/
+static void req_get_capabilities_case49_supported_algorithms_15(void **state)
+{
+    libspdm_return_t status;
+    libspdm_test_context_t *spdm_test_context;
+    libspdm_context_t *spdm_context;
+    spdm_supported_algorithms_block_t *supported_algorithms;
+    uint8_t supported_algs_buffer[1024];
+    size_t supported_algs_length;
+
+    spdm_test_context = *state;
+    spdm_context = spdm_test_context->spdm_context;
+    spdm_test_context->case_id = 0x36;
+    spdm_context->connection_info.version = SPDM_MESSAGE_VERSION_15 <<
+                                            SPDM_VERSION_NUMBER_SHIFT_BIT;
+    spdm_context->connection_info.connection_state = LIBSPDM_CONNECTION_STATE_AFTER_VERSION;
+    spdm_context->local_context.capability.ct_exponent = 0;
+    spdm_context->local_context.capability.flags = LIBSPDM_DEFAULT_CAPABILITY_FLAG_VERSION_12;
+    spdm_context->local_context.capability.ext_flags = 0;
+    supported_algs_length = sizeof(supported_algs_buffer);
+
+    status = libspdm_get_capabilities_with_supported_algs(
+        spdm_context, &supported_algs_length, supported_algs_buffer);
+
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+    assert_int_equal(supported_algs_length,
+                     sizeof(spdm_supported_algorithms_block_t) +
+                     sizeof(spdm_negotiate_algorithms_common_struct_table_t) +
+                     2 * sizeof(spdm_negotiate_algorithms_common_pqc_struct_table_15_t));
+    supported_algorithms = (void *)supported_algs_buffer;
+    assert_int_equal(supported_algorithms->param1, 3);
+    assert_int_equal(supported_algorithms->length, supported_algs_length);
+}
+
 int libspdm_req_get_capabilities_test(void)
 {
     const struct CMUnitTest test_cases[] = {
@@ -3037,6 +3136,7 @@ int libspdm_req_get_capabilities_test(void)
         cmocka_unit_test(req_get_capabilities_case46),
         cmocka_unit_test(req_get_capabilities_case47),
         cmocka_unit_test(req_get_capabilities_case48),
+        cmocka_unit_test(req_get_capabilities_case49_supported_algorithms_15),
     };
 
     libspdm_test_context_t test_context = {
