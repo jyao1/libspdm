@@ -43,36 +43,18 @@ bool libspdm_generate_measurement_signature(libspdm_context_t *spdm_context,
         return false;
     }
 
-    if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
-        signature_size = libspdm_get_pqc_asym_signature_size(
-            spdm_context->connection_info.algorithm.pqc_asym_algo);
-    } else {
-        signature_size = libspdm_get_asym_signature_size(
-            spdm_context->connection_info.algorithm.base_asym_algo);
-    }
+    signature_size = libspdm_get_negotiated_signature_size(spdm_context, false);
 #if LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT
     l1l2_buffer = libspdm_get_managed_buffer(&l1l2);
     l1l2_buffer_size = libspdm_get_managed_buffer_size(&l1l2);
 
-    result = libspdm_responder_data_sign(
-        spdm_context,
-        spdm_context->connection_info.version,
-        libspdm_slot_id_to_key_pair_id(spdm_context, slot_id, false),
-        SPDM_MEASUREMENTS,
-        spdm_context->connection_info.algorithm.base_asym_algo,
-        spdm_context->connection_info.algorithm.pqc_asym_algo,
-        spdm_context->connection_info.algorithm.base_hash_algo,
-        false, l1l2_buffer, l1l2_buffer_size, signature, &signature_size);
+    result = libspdm_sign_negotiated_message(
+        spdm_context, false, slot_id, SPDM_MEASUREMENTS, false,
+        l1l2_buffer, l1l2_buffer_size, signature, &signature_size);
 #else
-    result = libspdm_responder_data_sign(
-        spdm_context,
-        spdm_context->connection_info.version,
-        libspdm_slot_id_to_key_pair_id(spdm_context, slot_id, false),
-        SPDM_MEASUREMENTS,
-        spdm_context->connection_info.algorithm.base_asym_algo,
-        spdm_context->connection_info.algorithm.pqc_asym_algo,
-        spdm_context->connection_info.algorithm.base_hash_algo,
-        true, l1l2_hash, l1l2_hash_size, signature, &signature_size);
+    result = libspdm_sign_negotiated_message(
+        spdm_context, false, slot_id, SPDM_MEASUREMENTS, true,
+        l1l2_hash, l1l2_hash_size, signature, &signature_size);
 #endif
     return result;
 }
@@ -239,13 +221,7 @@ libspdm_return_t libspdm_get_response_measurements(libspdm_context_t *spdm_conte
          SPDM_GET_MEASUREMENTS_REQUEST_ATTRIBUTES_GENERATE_SIGNATURE) == 0) {
         signature_size = 0;
     } else {
-        if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
-            signature_size = libspdm_get_pqc_asym_signature_size(
-                spdm_context->connection_info.algorithm.pqc_asym_algo);
-        } else {
-            signature_size = libspdm_get_asym_signature_size(
-                spdm_context->connection_info.algorithm.base_asym_algo);
-        }
+        signature_size = libspdm_get_negotiated_signature_size(spdm_context, false);
     }
 
     if (spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_13) {
