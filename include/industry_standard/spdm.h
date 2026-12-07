@@ -1445,8 +1445,9 @@ typedef struct {
     spdm_message_header_t header;
     /* param1 == RSVD
      * param2 == RSVD*/
-    uint16_t csr_length;
-    uint16_t reserved;
+    /* csr_length is 2 bytes followed by 2 reserved bytes before SPDM 1.5, and 4 bytes from 1.5.
+     * The CSR data may contain two CSRs if a hybrid algorithm is negotiated in 1.5. */
+    uint32_t csr_length;
 } spdm_csr_response_t;
 
 /* SPDM CHUNK_SEND request */
