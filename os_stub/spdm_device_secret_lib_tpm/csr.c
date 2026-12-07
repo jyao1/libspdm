@@ -389,4 +389,30 @@ bool libspdm_gen_csr(
     }
 }
 
+/* The TPM sample library has no hybrid asymmetric algorithm. */
+bool libspdm_gen_csr_hybrid(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint32_t base_hash_algo, uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+    uint32_t hybrid_asym_algo,
+    bool *need_reset,
+    const void *request, size_t request_size,
+    uint8_t *requester_info, size_t requester_info_length,
+    uint8_t *opaque_data, uint16_t opaque_data_length,
+    size_t *csr_len, uint8_t *csr_pointer,
+    uint8_t req_cert_model,
+    uint8_t *req_csr_tracking_tag,
+    uint8_t req_key_pair_id,
+    bool overwrite, bool *is_busy, bool *unexpected_request)
+{
+    if (hybrid_asym_algo != 0) {
+        return false;
+    }
+    return libspdm_gen_csr(
+        spdm_context, session_id, base_hash_algo, base_asym_algo, pqc_asym_algo,
+        need_reset, request, request_size, requester_info, requester_info_length,
+        opaque_data, opaque_data_length, csr_len, csr_pointer, req_cert_model,
+        req_csr_tracking_tag, req_key_pair_id, overwrite, is_busy, unexpected_request);
+}
+
 #endif /* LIBSPDM_ENABLE_CAPABILITY_CSR_CAP */

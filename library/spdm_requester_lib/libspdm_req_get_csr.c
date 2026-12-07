@@ -42,6 +42,7 @@ static libspdm_return_t libspdm_try_get_csr(libspdm_context_t *spdm_context,
     spdm_get_csr_request_t *spdm_request;
     size_t spdm_request_size;
     spdm_csr_response_t *spdm_response;
+    uint32_t csr_length;
     size_t spdm_response_size;
     size_t transport_header_size;
     uint8_t *message;
@@ -205,23 +206,28 @@ static libspdm_return_t libspdm_try_get_csr(libspdm_context_t *spdm_context,
         status = LIBSPDM_STATUS_INVALID_MSG_SIZE;
         goto receive_done;
     }
-    if (spdm_response->csr_length == 0) {
+    if (spdm_response->header.spdm_version >= SPDM_MESSAGE_VERSION_15) {
+        csr_length = spdm_response->csr_length;
+    } else {
+        csr_length = spdm_response->csr_length & 0xFFFF;
+    }
+    if (csr_length == 0) {
         status = LIBSPDM_STATUS_INVALID_MSG_FIELD;
         goto receive_done;
     }
 
-    if (spdm_response_size < sizeof(spdm_csr_response_t) + spdm_response->csr_length) {
+    if (spdm_response_size < sizeof(spdm_csr_response_t) + csr_length) {
         status = LIBSPDM_STATUS_INVALID_MSG_SIZE;
         goto receive_done;
     }
-    if (*csr_len < spdm_response->csr_length) {
-        *csr_len = spdm_response->csr_length;
+    if (*csr_len < csr_length) {
+        *csr_len = csr_length;
         status = LIBSPDM_STATUS_BUFFER_TOO_SMALL;
         goto receive_done;
     }
 
-    libspdm_copy_mem(csr, *csr_len, spdm_response + 1, spdm_response->csr_length);
-    *csr_len = spdm_response->csr_length;
+    libspdm_copy_mem(csr, *csr_len, spdm_response + 1, csr_length);
+    *csr_len = csr_length;
 
     status = LIBSPDM_STATUS_SUCCESS;
 

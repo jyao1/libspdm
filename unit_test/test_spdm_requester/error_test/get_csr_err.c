@@ -58,7 +58,6 @@ static libspdm_return_t receive_message(
     spdm_response->header.param1 = 0;
     spdm_response->header.param2 = 0;
     spdm_response->csr_length = sizeof(m_csr);
-    spdm_response->reserved = 0;
     libspdm_copy_mem(spdm_response + 1, sizeof(m_csr), m_csr, sizeof(m_csr));
 
     spdm_response_size = sizeof(spdm_csr_response_t) + sizeof(m_csr);

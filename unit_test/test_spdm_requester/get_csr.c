@@ -208,7 +208,6 @@ static libspdm_return_t receive_message(
         spdm_response->header.param1 = 0;
         spdm_response->header.param2 = 0;
         spdm_response->csr_length = (uint16_t)global_csr_len;
-        spdm_response->reserved = 0;
 
         libspdm_copy_mem(spdm_response + 1, global_csr_len, csr_data_pointer, global_csr_len);
 
@@ -233,7 +232,6 @@ static libspdm_return_t receive_message(
         spdm_response->header.spdm_version = SPDM_MESSAGE_VERSION_12;
         spdm_response->header.param2 = 0;
         spdm_response->csr_length = (uint16_t)global_csr_len;
-        spdm_response->reserved = 0;
 
         context = spdm_context;
 
@@ -270,7 +268,6 @@ static libspdm_return_t receive_message(
         spdm_response->header.param1 = 0;
         spdm_response->header.param2 = 0;
         spdm_response->csr_length = (uint16_t)global_csr_len;
-        spdm_response->reserved = 0;
         libspdm_copy_mem(spdm_response + 1, global_csr_len, csr_data_pointer, global_csr_len);
 
         libspdm_transport_test_encode_message(spdm_context, NULL, false,
@@ -295,7 +292,6 @@ static libspdm_return_t receive_message(
         spdm_response->header.param1 = SPDM_ERROR_CODE_RESET_REQUIRED;
         spdm_response->header.param2 = 1;
         spdm_response->csr_length = (uint16_t)global_csr_len;
-        spdm_response->reserved = 0;
 
         libspdm_transport_test_encode_message(spdm_context, NULL, false,
                                               false, spdm_response_size,
