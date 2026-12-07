@@ -24,6 +24,7 @@
 #include "library/memlib.h"
 #include "internal/libspdm_device_secret_lib.h"
 #include "internal/libspdm_common_lib.h"
+#include "internal/libspdm_crypt_lib.h"
 
 bool g_in_trusted_environment = false;
 bool g_set_cert_is_busy = false;
@@ -110,12 +111,103 @@ uint32_t libspdm_get_cert_chain_slot_storage_size(
     return SPDM_MAX_CERTIFICATE_CHAIN_SIZE_14;
 }
 
+#if LIBSPDM_CERT_PARSE_SUPPORT
+/* Merge one partial certificate chain, from the root CA to the Device Certificate CA, with the
+ * certificates of the old chain after its Device Certificate CA. Both chains have the
+ * spdm_cert_chain_t header. The caller frees merged_chain. */
+static bool libspdm_merge_alias_cert_chain(
+    uint32_t base_hash_algo, size_t header_size,
+    const uint8_t *new_chain, size_t new_chain_size,
+    const uint8_t *old_chain, size_t old_chain_size,
+    uint8_t **merged_chain, size_t *merged_chain_size)
+{
+    const uint8_t *new_certs;
+    size_t new_certs_size;
+    const uint8_t *old_certs;
+    size_t old_certs_size;
+    size_t old_offset;
+    int32_t cert_index;
+    size_t mutable_cert_offset;
+    size_t size;
+    uint8_t *buffer;
+    const uint8_t *root_cert;
+    size_t root_cert_len;
+
+    if ((new_chain_size < header_size) || (old_chain_size < header_size)) {
+        return false;
+    }
+    new_certs = new_chain + header_size;
+    new_certs_size = new_chain_size - header_size;
+    old_certs = old_chain + header_size;
+    old_certs_size = old_chain_size - header_size;
+    old_offset = 0;
+    cert_index = 0;
+    mutable_cert_offset = 0;
+
+    /* First, find the offset of the Device Certificate CA in the old
+     * certs. This should contain the Hardware identity OID.
+     */
+    while (old_offset < old_certs_size) {
+        const uint8_t *cert = NULL;
+        size_t cert_size = 0;
+
+        if (!libspdm_x509_get_cert_from_cert_chain(
+                old_certs, old_certs_size, cert_index,
+                &cert, &cert_size)) {
+            return false;
+        }
+
+        mutable_cert_offset += cert_size;
+
+        if (libspdm_contains_hardware_id_oid(cert, cert_size)) {
+            /* Found the Device Certificate CA */
+            break;
+        }
+
+        cert_index++;
+    }
+
+    /* Now Allocate enough memory for the new cert chain and the old mutable certs */
+    size = (old_certs_size - mutable_cert_offset) + new_chain_size;
+    buffer = (uint8_t *)malloc(size);
+    if (buffer == NULL) {
+        return false;
+    }
+
+    /* Copy the new immutable certificates */
+    libspdm_copy_mem(buffer + header_size, size - header_size, new_certs, new_certs_size);
+
+    /* Copy the old mutable certificates */
+    libspdm_copy_mem(buffer + header_size + new_certs_size, size - header_size - new_certs_size,
+                     old_certs + mutable_cert_offset, old_certs_size - mutable_cert_offset);
+
+    ((spdm_cert_chain_t *)buffer)->length = (uint32_t)size;
+
+    /* Get Root Certificate*/
+    if (!libspdm_x509_get_cert_from_cert_chain(buffer + header_size, size - header_size, 0,
+                                               &root_cert, &root_cert_len)) {
+        free(buffer);
+        return false;
+    }
+
+    /* Update the certificate hash */
+    if (!libspdm_hash_all(base_hash_algo, root_cert, root_cert_len, buffer + 4)) {
+        free(buffer);
+        return false;
+    }
+
+    *merged_chain = buffer;
+    *merged_chain_size = size;
+    return true;
+}
+#endif /* LIBSPDM_CERT_PARSE_SUPPORT */
+
 /* The certificate chain that libspdm_update_local_cert_chain allocated and installed in each slot.
  * The sample models a single device with one chain per slot, so the next call for a slot frees the
  * chain that the previous call installed, even if the Integrator has since replaced it. */
 static uint8_t *m_libspdm_installed_cert_chain[SPDM_MAX_SLOT_COUNT];
 
-bool libspdm_update_local_cert_chain(
+bool libspdm_update_local_cert_chain_hybrid(
     void *spdm_context,
     const uint32_t *session_id,
     uint8_t slot_id,
@@ -123,6 +215,7 @@ bool libspdm_update_local_cert_chain(
     uint32_t base_hash_algo,
     uint32_t base_asym_algo,
     uint32_t pqc_asym_algo,
+    uint32_t hybrid_asym_algo,
     size_t hash_size,
     const void *old_cert_chain,
     size_t old_cert_chain_size,
@@ -179,80 +272,68 @@ bool libspdm_update_local_cert_chain(
          * Update the old root CA to the Device Certificate CA
          * and leave the other certs as they are. Then update the hash and
          * the size.
+         *
+         * A hybrid asymmetric algorithm has two certificate chains, or one composite certificate
+         * chain. Each of the two chains is updated by itself.
          */
-        const uint8_t *new_certs = new_chain_bytes + header_size;
-        size_t new_certs_size = *cert_chain_size - header_size;
-        const uint8_t *old_certs = (const uint8_t *)old_cert_chain + header_size;
-        size_t old_certs_size = old_cert_chain_size - header_size;
-        size_t old_offset = 0;
-        int32_t cert_index = 0;
-        size_t mutable_cert_offset = 0;
-        spdm_cert_chain_t *new_cert_chain;
-        const uint8_t *root_cert;
-        size_t root_cert_len;
+        const void *new_first;
+        const void *new_second;
+        const void *old_first;
+        const void *old_second;
+        size_t new_first_size;
+        size_t new_second_size;
+        size_t old_first_size;
+        size_t old_second_size;
+        uint8_t *first_buffer;
+        uint8_t *second_buffer;
+        size_t first_size;
+        size_t second_size;
+        uint8_t spdm_version;
 
-        /* First, find the offset of the Device Certificate CA in the old
-         * certs. This should contain the Hardware identity OID.
-         */
-        while (old_offset < old_certs_size) {
-            const uint8_t *cert = NULL;
-            size_t cert_size = 0;
-
-            if (!libspdm_x509_get_cert_from_cert_chain(
-                    old_certs, old_certs_size, cert_index,
-                    &cert, &cert_size)) {
+        spdm_version = libspdm_get_connection_version(spdm_context);
+        if ((hybrid_asym_algo != 0) &&
+            libspdm_split_dual_cert_chain_buffer(spdm_version, base_hash_algo,
+                                                 cert_chain, *cert_chain_size,
+                                                 &new_first, &new_first_size,
+                                                 &new_second, &new_second_size) &&
+            libspdm_split_dual_cert_chain_buffer(spdm_version, base_hash_algo,
+                                                 old_cert_chain, old_cert_chain_size,
+                                                 &old_first, &old_first_size,
+                                                 &old_second, &old_second_size)) {
+            if (!libspdm_merge_alias_cert_chain(
+                    base_hash_algo, header_size, new_first, new_first_size,
+                    old_first, old_first_size, &first_buffer, &first_size)) {
                 return false;
             }
-
-            mutable_cert_offset += cert_size;
-
-            if (libspdm_contains_hardware_id_oid(cert, cert_size)) {
-                /* Found the Device Certificate CA */
-                break;
+            if (!libspdm_merge_alias_cert_chain(
+                    base_hash_algo, header_size, new_second, new_second_size,
+                    old_second, old_second_size, &second_buffer, &second_size)) {
+                free(first_buffer);
+                return false;
             }
-
-            cert_index++;
+            new_buffer = (uint8_t *)malloc(first_size + second_size);
+            if (new_buffer == NULL) {
+                free(first_buffer);
+                free(second_buffer);
+                return false;
+            }
+            libspdm_copy_mem(new_buffer, first_size + second_size, first_buffer, first_size);
+            libspdm_copy_mem(new_buffer + first_size, second_size, second_buffer, second_size);
+            free(first_buffer);
+            free(second_buffer);
+            *cert_chain_size = first_size + second_size;
+        } else {
+            if (hybrid_asym_algo != 0) {
+                /* A hybrid asymmetric algorithm has two certificate chains. */
+                return false;
+            }
+            if (!libspdm_merge_alias_cert_chain(
+                    base_hash_algo, header_size, new_chain_bytes, *cert_chain_size,
+                    old_cert_chain, old_cert_chain_size, &new_buffer, &first_size)) {
+                return false;
+            }
+            *cert_chain_size = first_size;
         }
-
-        /* Now Allocate enough memory for the new cert chain and the old
-         * mutable certs
-         */
-        size_t new_cert_chain_size = (old_certs_size - mutable_cert_offset) + *cert_chain_size;
-        new_buffer = (uint8_t *)malloc(new_cert_chain_size);
-        if (new_buffer == NULL) {
-            return false;
-        }
-
-
-        /* Copy the new immutable certificates */
-        libspdm_copy_mem(new_buffer + header_size, new_cert_chain_size - header_size,
-                         new_certs, new_certs_size);
-
-        /* Copy the old mutable certificates */
-        libspdm_copy_mem(new_buffer + header_size + new_certs_size, new_cert_chain_size - header_size - new_certs_size,
-                         old_certs + mutable_cert_offset, old_certs_size - mutable_cert_offset);
-
-        /* Update the size */
-        *cert_chain_size = new_cert_chain_size;
-
-        new_cert_chain = (spdm_cert_chain_t*)new_buffer;
-        new_cert_chain->length = (uint32_t)new_cert_chain_size;
-
-        /* Get Root Certificate*/
-        result = libspdm_x509_get_cert_from_cert_chain(new_buffer + header_size, new_cert_chain_size - header_size, 0,
-                                                       &root_cert,
-                                                       &root_cert_len);
-        if (!result) {
-            free(new_buffer);
-            return false;
-        }
-
-        /* Update the certificate hash */
-        libspdm_hash_all(
-            base_hash_algo,
-            root_cert,
-            root_cert_len,
-            new_buffer + 4);
 #else
         /* Finding the Device Certificate CA requires parsing the certificates' extensions. */
         return false;
@@ -304,5 +385,28 @@ set_cert:
     m_libspdm_installed_cert_chain[slot_id] = new_buffer;
 
     return true;
+}
+
+bool libspdm_update_local_cert_chain(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t slot_id,
+    uint8_t key_pair_id,
+    uint32_t base_hash_algo,
+    uint32_t base_asym_algo,
+    uint32_t pqc_asym_algo,
+    size_t hash_size,
+    const void *old_cert_chain,
+    size_t old_cert_chain_size,
+    const void *cert_chain,
+    size_t *cert_chain_size,
+    uint8_t cert_model,
+    bool *need_reset,
+    bool *is_busy)
+{
+    return libspdm_update_local_cert_chain_hybrid(
+        spdm_context, session_id, slot_id, key_pair_id, base_hash_algo, base_asym_algo,
+        pqc_asym_algo, 0, hash_size, old_cert_chain, old_cert_chain_size, cert_chain,
+        cert_chain_size, cert_model, need_reset, is_busy);
 }
 #endif /* LIBSPDM_ENABLE_CAPABILITY_SET_CERT_CAP */
