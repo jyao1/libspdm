@@ -15,17 +15,10 @@ bool libspdm_verify_measurement_signature(libspdm_context_t *spdm_context,
                                           size_t sign_data_size)
 {
     bool result;
-    void *context;
 #if LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT
     libspdm_l1l2_managed_buffer_t l1l2;
     uint8_t *l1l2_buffer;
     size_t l1l2_buffer_size;
-#if LIBSPDM_CERT_PARSE_SUPPORT
-    const uint8_t *cert_chain_data;
-    size_t cert_chain_data_size;
-    const uint8_t *cert_buffer;
-    size_t cert_buffer_size;
-#endif /* LIBSPDM_CERT_PARSE_SUPPORT */
 #else
     uint8_t l1l2_hash[LIBSPDM_MAX_HASH_SIZE];
     size_t l1l2_hash_size;
@@ -47,94 +40,14 @@ bool libspdm_verify_measurement_signature(libspdm_context_t *spdm_context,
         return false;
     }
 
-    if (slot_id == 0xF) {
-        if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
-            result = libspdm_pqc_asym_get_public_key_from_der(
-                spdm_context->connection_info.algorithm.pqc_asym_algo,
-                spdm_context->local_context.peer_public_key_provision,
-                spdm_context->local_context.peer_public_key_provision_size,
-                &context);
-        } else {
-            result = libspdm_asym_get_public_key_from_der(
-                spdm_context->connection_info.algorithm.base_asym_algo,
-                spdm_context->local_context.peer_public_key_provision,
-                spdm_context->local_context.peer_public_key_provision_size,
-                &context);
-        }
-        if (!result) {
-            return false;
-        }
-    } else {
-#if (LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT) && (LIBSPDM_CERT_PARSE_SUPPORT)
-        libspdm_get_peer_cert_chain_data(
-            spdm_context, slot_id, (const void **)&cert_chain_data, &cert_chain_data_size);
-
-        /* Get leaf cert from cert chain*/
-        result = libspdm_x509_get_cert_from_cert_chain(cert_chain_data,
-                                                       cert_chain_data_size, -1,
-                                                       &cert_buffer, &cert_buffer_size);
-        if (!result) {
-            return false;
-        }
-
-        if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
-            result = libspdm_pqc_asym_get_public_key_from_x509(
-                spdm_context->connection_info.algorithm.pqc_asym_algo,
-                cert_buffer, cert_buffer_size, &context);
-        } else {
-            result = libspdm_asym_get_public_key_from_x509(
-                spdm_context->connection_info.algorithm.base_asym_algo,
-                cert_buffer, cert_buffer_size, &context);
-        }
-        if (!result) {
-            return false;
-        }
-#elif LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT
-        return false;
-#else
-        context = spdm_context->connection_info.peer_used_cert_chain[slot_id].leaf_cert_public_key;
-        LIBSPDM_ASSERT(context != NULL);
-#endif
-    }
-
 #if LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT
-    if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
-        result = libspdm_pqc_asym_verify(
-            spdm_context->connection_info.version, SPDM_MEASUREMENTS,
-            spdm_context->connection_info.algorithm.pqc_asym_algo,
-            spdm_context->connection_info.algorithm.base_hash_algo,
-            context, l1l2_buffer, l1l2_buffer_size, sign_data, sign_data_size);
-        libspdm_pqc_asym_free(spdm_context->connection_info.algorithm.pqc_asym_algo, context);
-    } else {
-        result = libspdm_asym_verify_ex(
-            spdm_context->connection_info.version, SPDM_MEASUREMENTS,
-            spdm_context->connection_info.algorithm.base_asym_algo,
-            spdm_context->connection_info.algorithm.base_hash_algo,
-            context, l1l2_buffer, l1l2_buffer_size, sign_data, sign_data_size,
-            &spdm_context->spdm_10_11_verify_signature_endian);
-        libspdm_asym_free(spdm_context->connection_info.algorithm.base_asym_algo, context);
-    }
+    result = libspdm_verify_negotiated_message(
+        spdm_context, true, slot_id, SPDM_MEASUREMENTS,
+        l1l2_buffer, l1l2_buffer_size, sign_data, sign_data_size);
 #else
-    if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
-        result = libspdm_pqc_asym_verify_hash(
-            spdm_context->connection_info.version, SPDM_MEASUREMENTS,
-            spdm_context->connection_info.algorithm.pqc_asym_algo,
-            spdm_context->connection_info.algorithm.base_hash_algo,
-            context, l1l2_hash, l1l2_hash_size, sign_data, sign_data_size);
-        if (slot_id == 0xF) {
-            libspdm_pqc_asym_free(spdm_context->connection_info.algorithm.pqc_asym_algo, context);
-        }
-    } else {
-        result = libspdm_asym_verify_hash_ex(
-            spdm_context->connection_info.version, SPDM_MEASUREMENTS,
-            spdm_context->connection_info.algorithm.base_asym_algo,
-            spdm_context->connection_info.algorithm.base_hash_algo,
-            context, l1l2_hash, l1l2_hash_size, sign_data, sign_data_size,
-            &spdm_context->spdm_10_11_verify_signature_endian);
-        if (slot_id == 0xF) {
-            libspdm_asym_free(spdm_context->connection_info.algorithm.base_asym_algo, context);
-        }
-    }
+    result = libspdm_verify_negotiated_message(
+        spdm_context, true, slot_id, SPDM_MEASUREMENTS,
+        l1l2_hash, l1l2_hash_size, sign_data, sign_data_size);
 #endif
     if (!result) {
         LIBSPDM_DEBUG((LIBSPDM_DEBUG_ERROR, "!!! verify_measurement_signature - FAIL !!!\n"));
@@ -247,13 +160,7 @@ static libspdm_return_t libspdm_try_get_measurement(libspdm_context_t *spdm_cont
     }
 
     if ((request_attribute & SPDM_GET_MEASUREMENTS_REQUEST_ATTRIBUTES_GENERATE_SIGNATURE) != 0) {
-        if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
-            signature_size = libspdm_get_pqc_asym_signature_size(
-                spdm_context->connection_info.algorithm.pqc_asym_algo);
-        } else {
-            signature_size = libspdm_get_asym_signature_size(
-                spdm_context->connection_info.algorithm.base_asym_algo);
-        }
+        signature_size = libspdm_get_negotiated_signature_size(spdm_context, false);
     } else {
         signature_size = 0;
     }
