@@ -1951,6 +1951,128 @@ static void rsp_capabilities_case43(void **state)
     free(request);
 }
 
+/**
+ * Test 44: receiving a valid SPDM 1.5 request for SupportedAlgorithms with PQC, KEM and hybrid
+ *          algorithms.
+ * Expected behavior: the responder returns CAPABILITIES with the block, where the ReqPqc, KEM and
+ *                    hybrid tables have a 6-byte fixed algorithm field.
+ **/
+static void rsp_capabilities_case44_supported_algorithms_15(void **state)
+{
+    libspdm_return_t status;
+    libspdm_test_context_t *spdm_test_context;
+    libspdm_context_t *spdm_context;
+    size_t response_size;
+    uint8_t response[LIBSPDM_MAX_SPDM_MSG_SIZE];
+    spdm_capabilities_response_t *spdm_response;
+    spdm_get_capabilities_request_t request;
+    spdm_supported_algorithms_block_t *supported_algorithms;
+    uint8_t *table;
+    size_t table_size;
+
+    spdm_test_context = *state;
+    spdm_context = spdm_test_context->spdm_context;
+    spdm_test_context->case_id = 0x2C;
+    spdm_context->connection_info.connection_state = LIBSPDM_CONNECTION_STATE_AFTER_VERSION;
+
+    libspdm_zero_mem(&request, sizeof(request));
+    request.header.spdm_version = SPDM_MESSAGE_VERSION_15;
+    request.header.request_response_code = SPDM_GET_CAPABILITIES;
+    request.header.param1 = SPDM_GET_CAPABILITIES_REQUEST_PARAM1_SUPPORTED_ALGORITHMS;
+    request.flags = SPDM_GET_CAPABILITIES_REQUEST_FLAGS_CHUNK_CAP |
+                    SPDM_GET_CAPABILITIES_REQUEST_FLAGS_CERT_CAP |
+                    SPDM_GET_CAPABILITIES_REQUEST_FLAGS_EP_INFO_CAP_SIG |
+                    SPDM_GET_CAPABILITIES_REQUEST_FLAGS_MULTI_KEY_CAP_ONLY;
+    request.data_transfer_size = LIBSPDM_DATA_TRANSFER_SIZE;
+    request.max_spdm_msg_size = LIBSPDM_MAX_SPDM_MSG_SIZE;
+    request.ext_flags = 0;
+
+    spdm_context->local_context.algorithm.measurement_spec = SPDM_MEASUREMENT_SPECIFICATION_DMTF;
+    spdm_context->local_context.algorithm.other_params_support = 0;
+    spdm_context->local_context.algorithm.base_asym_algo = m_libspdm_use_asym_algo;
+    spdm_context->local_context.algorithm.base_hash_algo = m_libspdm_use_hash_algo;
+    spdm_context->local_context.algorithm.pqc_asym_algo = 0;
+    spdm_context->local_context.algorithm.mel_spec = SPDM_MEL_SPECIFICATION_DMTF;
+    spdm_context->local_context.algorithm.dhe_named_group = m_libspdm_use_dhe_algo;
+    spdm_context->local_context.algorithm.aead_cipher_suite = m_libspdm_use_aead_algo;
+    spdm_context->local_context.algorithm.req_base_asym_alg = m_libspdm_use_req_asym_algo;
+    spdm_context->local_context.algorithm.key_schedule = m_libspdm_use_key_schedule_algo;
+    spdm_context->local_context.algorithm.req_pqc_asym_alg =
+        SPDM_ALGORITHMS_PQC_ASYM_ALGO_ML_DSA_87;
+    spdm_context->local_context.algorithm.kem_alg = SPDM_ALGORITHMS_KEM_ALG_ML_KEM_1024;
+    spdm_context->local_context.algorithm.hybrid_asym_algo =
+        SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384;
+    spdm_context->local_context.algorithm.req_hybrid_asym_alg =
+        SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ED448;
+    spdm_context->local_context.algorithm.hybrid_kem_alg =
+        SPDM_ALGORITHMS_HYBRID_KEM_ALG_MLKEM1024_ECDH_P384;
+    spdm_context->local_context.capability.flags =
+        SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_CHUNK_CAP |
+        SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_MULTI_KEY_CAP_ONLY |
+        SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_GET_KEY_PAIR_INFO_CAP |
+        SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_CERT_CAP |
+        SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_EP_INFO_CAP_SIG;
+    spdm_context->local_context.capability.ext_flags = 0;
+
+    response_size = sizeof(response);
+    status = libspdm_get_response_capabilities(spdm_context, sizeof(request),
+                                               &request, &response_size, response);
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+    spdm_response = (void *)response;
+    assert_int_equal(spdm_response->header.request_response_code, SPDM_CAPABILITIES);
+    assert_int_equal(spdm_response->header.param1,
+                     SPDM_CAPABILITIES_RESPONSE_PARAM1_SUPPORTED_ALGORITHMS);
+
+    /* DHE, AEAD, ReqBaseAsym and KeySchedule have 2-byte fields. ReqPqcAsym, KEM, HybridAsym,
+     * ReqHybridAsym and HybridKEM have 6-byte fields. */
+    table_size = 4 * sizeof(spdm_negotiate_algorithms_common_struct_table_t) +
+                 5 * sizeof(spdm_negotiate_algorithms_common_pqc_struct_table_15_t);
+    supported_algorithms = (void *)(response + sizeof(spdm_capabilities_response_t));
+    assert_int_equal(supported_algorithms->param1, 9);
+    assert_int_equal(supported_algorithms->length,
+                     sizeof(spdm_supported_algorithms_block_t) + table_size);
+    assert_int_equal(response_size,
+                     sizeof(spdm_capabilities_response_t) + supported_algorithms->length);
+
+    table = (uint8_t *)(supported_algorithms + 1);
+    assert_int_equal(table[0], SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_DHE);
+    assert_int_equal(table[1], 0x20);
+    table += 4;
+    assert_int_equal(table[0], SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_AEAD);
+    table += 4;
+    assert_int_equal(table[0], SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_BASE_ASYM_ALG);
+    table += 4;
+    assert_int_equal(table[0], SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEY_SCHEDULE);
+    table += 4;
+    assert_int_equal(table[0], SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_PQC_ASYM_ALG);
+    assert_int_equal(table[1], 0x60);
+    assert_int_equal(libspdm_read_uint32(table + 2), SPDM_ALGORITHMS_PQC_ASYM_ALGO_ML_DSA_87);
+    assert_int_equal(libspdm_read_uint16(table + 6), 0);
+    table += 8;
+    assert_int_equal(table[0], SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_KEM_ALG);
+    assert_int_equal(table[1], 0x60);
+    assert_int_equal(libspdm_read_uint32(table + 2), SPDM_ALGORITHMS_KEM_ALG_ML_KEM_1024);
+    table += 8;
+    assert_int_equal(table[0], SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_ASYM_ALG);
+    assert_int_equal(table[1], 0x60);
+    assert_int_equal(libspdm_read_uint32(table + 2),
+                     SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384);
+    table += 8;
+    assert_int_equal(table[0], SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_REQ_HYBRID_ASYM_ALG);
+    assert_int_equal(table[1], 0x60);
+    assert_int_equal(libspdm_read_uint32(table + 2),
+                     SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ED448);
+    table += 8;
+    assert_int_equal(table[0], SPDM_NEGOTIATE_ALGORITHMS_STRUCT_TABLE_ALG_TYPE_HYBRID_KEM_ALG);
+    assert_int_equal(table[1], 0x60);
+    assert_int_equal(libspdm_read_uint32(table + 2),
+                     SPDM_ALGORITHMS_HYBRID_KEM_ALG_MLKEM1024_ECDH_P384);
+
+    spdm_context->local_context.algorithm.hybrid_asym_algo = 0;
+    spdm_context->local_context.algorithm.req_hybrid_asym_alg = 0;
+    spdm_context->local_context.algorithm.hybrid_kem_alg = 0;
+}
+
 int libspdm_rsp_capabilities_test(void)
 {
     const struct CMUnitTest test_cases[] = {
@@ -2024,6 +2146,8 @@ int libspdm_rsp_capabilities_test(void)
         cmocka_unit_test(rsp_capabilities_case41),
         cmocka_unit_test(rsp_capabilities_case42),
         cmocka_unit_test(rsp_capabilities_case43),
+        /* SPDM 1.5 SupportedAlgorithms block has 6-byte PQC, KEM and hybrid tables */
+        cmocka_unit_test(rsp_capabilities_case44_supported_algorithms_15),
     };
 
     libspdm_test_context_t test_context = {
