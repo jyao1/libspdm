@@ -155,6 +155,28 @@ the certificate chain in place of steps 3 and 4.
 <br/><br/>
 
 ---
+### libspdm_get_certificate_ex_hybrid
+---
+
+### Description
+Same as `libspdm_get_certificate_ex`, and it also returns the trust anchor of the second certificate
+chain of a hybrid asymmetric algorithm of SPDM 1.5.
+
+### Parameters
+The parameters are those of `libspdm_get_certificate_ex`, and the following two.
+
+**trust_anchor_2nd**<br/>
+A buffer to hold the trust anchor of the second (traditional) certificate chain, if a hybrid
+asymmetric algorithm is negotiated in SPDM 1.5. In that case `trust_anchor` is the trust anchor of
+the first (PQC) chain. It is set to NULL if there is only one certificate chain, or if a function
+registered with `libspdm_register_verify_spdm_cert_chain_func` verifies the chain. If NULL, the
+second trust anchor is not stored.
+
+**trust_anchor_2nd_size**<br/>
+A buffer to hold the size of the second trust anchor. If NULL, the size is not stored.
+<br/><br/>
+
+---
 ### libspdm_challenge
 ---
 

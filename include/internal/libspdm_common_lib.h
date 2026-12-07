@@ -105,6 +105,10 @@ typedef struct {
     uint32_t buffer_hash_size;
     /* leaf cert public key of the peer */
     void *leaf_cert_public_key;
+    /* leaf cert public key of the second certificate chain of the peer, if a hybrid asymmetric
+     * algorithm is negotiated and a slot has two certificate chains. Otherwise it is NULL.
+     * leaf_cert_public_key is the one of the first certificate chain in that case. */
+    void *leaf_cert_public_key_2nd;
 #endif
 } libspdm_peer_used_cert_chain_t;
 
@@ -1125,6 +1129,11 @@ bool libspdm_verify_peer_cert_chain_buffer_integrity(libspdm_context_t *spdm_con
  * @param  cert_chain_buffer_size          size in bytes of the certificate chain buffer.
  * @param  trust_anchor                  A buffer to hold the trust_anchor which is used to validate the peer certificate, if not NULL.
  * @param  trust_anchor_size             A buffer to hold the trust_anchor_size, if not NULL.
+ * @param  trust_anchor_2nd              A buffer to hold the trust_anchor of the second
+ *                                       (traditional) certificate chain of a hybrid asymmetric
+ *                                       algorithm, if not NULL. It is NULL if there is only one
+ *                                       certificate chain.
+ * @param  trust_anchor_2nd_size         A buffer to hold the trust_anchor_2nd_size, if not NULL.
  *
  * @retval true  Peer certificate chain buffer authority verification passed.
  * @retval false Peer certificate chain buffer authority verification failed, including when no
@@ -1134,7 +1143,9 @@ bool libspdm_verify_peer_cert_chain_buffer_authority(libspdm_context_t *spdm_con
                                                      const void *cert_chain_buffer,
                                                      size_t cert_chain_buffer_size,
                                                      const void **trust_anchor,
-                                                     size_t *trust_anchor_size);
+                                                     size_t *trust_anchor_size,
+                                                     const void **trust_anchor_2nd,
+                                                     size_t *trust_anchor_2nd_size);
 /**
  * This function generates the challenge signature based upon m1m2 for authentication.
  *

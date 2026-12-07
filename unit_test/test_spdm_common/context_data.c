@@ -53,7 +53,7 @@ static bool libspdm_verify_peer_cert_chain_buffer(void *spdm_context,
     /*verify peer cert chain authority*/
     result = libspdm_verify_peer_cert_chain_buffer_authority(spdm_context, cert_chain_buffer,
                                                              cert_chain_buffer_size, trust_anchor,
-                                                             trust_anchor_size);
+                                                             trust_anchor_size, NULL, NULL);
     if (!result) {
         return false;
     }
@@ -569,7 +569,8 @@ void libspdm_test_verify_peer_cert_chain_buffer_case5(void **state)
     result = libspdm_verify_peer_cert_chain_buffer_integrity(spdm_context, 0, data, data_size);
     assert_true(result);
     result = libspdm_verify_peer_cert_chain_buffer_authority(spdm_context, data, data_size,
-                                                             &trust_anchor, &trust_anchor_size);
+                                                             &trust_anchor, &trust_anchor_size,
+                                                             NULL, NULL);
     assert_false(result);
 
     free(data);
@@ -5168,6 +5169,127 @@ static void libspdm_test_reset_context_session_id_to_terminate_case84(void **sta
     assert_int_equal(spdm_context->session_id_to_terminate, INVALID_SESSION_ID);
 }
 
+/**
+ * Test 91: the trust anchors of the two certificate chains of a hybrid asymmetric algorithm.
+ * Expected behavior: both roots must be provisioned. The trust anchor is the root of the PQC
+ *                    chain and the second trust anchor is the root of the traditional chain. There
+ *                    is no second trust anchor for a single certificate chain.
+ **/
+static void libspdm_test_hybrid_trust_anchor_case91(void **state)
+{
+#if (LIBSPDM_CERT_PARSE_SUPPORT) && (LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT) && \
+    (LIBSPDM_ML_DSA_87_SUPPORT) && (LIBSPDM_ECDSA_P384_SUPPORT) && (LIBSPDM_SHA384_SUPPORT)
+    libspdm_test_context_t *spdm_test_context;
+    libspdm_context_t *spdm_context;
+    void *pqc_chain;
+    size_t pqc_chain_size;
+    void *base_chain;
+    size_t base_chain_size;
+    uint8_t *dual;
+    size_t dual_size;
+    const uint8_t *pqc_root;
+    size_t pqc_root_size;
+    const uint8_t *base_root;
+    size_t base_root_size;
+    const void *trust_anchor;
+    size_t trust_anchor_size;
+    const void *trust_anchor_2nd;
+    size_t trust_anchor_2nd_size;
+    size_t hash_size;
+    size_t root_index;
+
+    spdm_test_context = *state;
+    spdm_context = spdm_test_context->spdm_context;
+    spdm_test_context->case_id = 0x5B;
+
+    spdm_context->local_context.is_requester = true;
+    spdm_context->connection_info.version = SPDM_MESSAGE_VERSION_15 <<
+                                            SPDM_VERSION_NUMBER_SHIFT_BIT;
+    spdm_context->connection_info.algorithm.base_hash_algo =
+        SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384;
+    spdm_context->connection_info.algorithm.hybrid_asym_algo =
+        SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384;
+    hash_size = libspdm_get_hash_size(SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384);
+
+    assert_true(libspdm_read_pqc_responder_public_certificate_chain(
+                    SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384,
+                    SPDM_ALGORITHMS_PQC_ASYM_ALGO_ML_DSA_87,
+                    &pqc_chain, &pqc_chain_size, NULL, NULL));
+    assert_true(libspdm_read_responder_public_certificate_chain(
+                    SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384,
+                    SPDM_ALGORITHMS_BASE_ASYM_ALGO_TPM_ALG_ECDSA_ECC_NIST_P384,
+                    &base_chain, &base_chain_size, NULL, NULL));
+    dual_size = pqc_chain_size + base_chain_size;
+    dual = malloc(dual_size);
+    assert_non_null(dual);
+    libspdm_copy_mem(dual, dual_size, pqc_chain, pqc_chain_size);
+    libspdm_copy_mem(dual + pqc_chain_size, base_chain_size, base_chain, base_chain_size);
+
+    assert_true(libspdm_x509_get_cert_from_cert_chain(
+                    (uint8_t *)pqc_chain + sizeof(spdm_cert_chain_t) + hash_size,
+                    pqc_chain_size - sizeof(spdm_cert_chain_t) - hash_size, 0,
+                    &pqc_root, &pqc_root_size));
+    assert_true(libspdm_x509_get_cert_from_cert_chain(
+                    (uint8_t *)base_chain + sizeof(spdm_cert_chain_t) + hash_size,
+                    base_chain_size - sizeof(spdm_cert_chain_t) - hash_size, 0,
+                    &base_root, &base_root_size));
+
+    for (root_index = 0; root_index < LIBSPDM_MAX_ROOT_CERT_SUPPORT; root_index++) {
+        spdm_context->local_context.peer_root_cert_provision[root_index] = NULL;
+        spdm_context->local_context.peer_root_cert_provision_size[root_index] = 0;
+    }
+
+    /* Only the root of the PQC chain is provisioned. */
+    spdm_context->local_context.peer_root_cert_provision[0] = pqc_root;
+    spdm_context->local_context.peer_root_cert_provision_size[0] = pqc_root_size;
+    assert_false(libspdm_verify_peer_cert_chain_buffer_authority(
+                     spdm_context, dual, dual_size, &trust_anchor, &trust_anchor_size,
+                     &trust_anchor_2nd, &trust_anchor_2nd_size));
+
+    /* Both roots are provisioned. */
+    spdm_context->local_context.peer_root_cert_provision[1] = base_root;
+    spdm_context->local_context.peer_root_cert_provision_size[1] = base_root_size;
+    assert_true(libspdm_verify_peer_cert_chain_buffer_authority(
+                    spdm_context, dual, dual_size, &trust_anchor, &trust_anchor_size,
+                    &trust_anchor_2nd, &trust_anchor_2nd_size));
+    assert_ptr_equal(trust_anchor, pqc_root);
+    assert_int_equal(trust_anchor_size, pqc_root_size);
+    assert_ptr_equal(trust_anchor_2nd, base_root);
+    assert_int_equal(trust_anchor_2nd_size, base_root_size);
+
+    /* The second trust anchor is optional. */
+    assert_true(libspdm_verify_peer_cert_chain_buffer_authority(
+                    spdm_context, dual, dual_size, &trust_anchor, &trust_anchor_size,
+                    NULL, NULL));
+    assert_ptr_equal(trust_anchor, pqc_root);
+
+    /* A single certificate chain has no second trust anchor. */
+    spdm_context->connection_info.algorithm.hybrid_asym_algo = 0;
+    spdm_context->connection_info.algorithm.base_asym_algo =
+        SPDM_ALGORITHMS_BASE_ASYM_ALGO_TPM_ALG_ECDSA_ECC_NIST_P384;
+    spdm_context->local_context.peer_root_cert_provision[0] = base_root;
+    spdm_context->local_context.peer_root_cert_provision_size[0] = base_root_size;
+    trust_anchor_2nd = base_root;
+    trust_anchor_2nd_size = base_root_size;
+    assert_true(libspdm_verify_peer_cert_chain_buffer_authority(
+                    spdm_context, base_chain, base_chain_size, &trust_anchor, &trust_anchor_size,
+                    &trust_anchor_2nd, &trust_anchor_2nd_size));
+    assert_ptr_equal(trust_anchor, base_root);
+    assert_null(trust_anchor_2nd);
+    assert_int_equal(trust_anchor_2nd_size, 0);
+
+    for (root_index = 0; root_index < LIBSPDM_MAX_ROOT_CERT_SUPPORT; root_index++) {
+        spdm_context->local_context.peer_root_cert_provision[root_index] = NULL;
+        spdm_context->local_context.peer_root_cert_provision_size[root_index] = 0;
+    }
+    free(dual);
+    free(pqc_chain);
+    free(base_chain);
+#else
+    skip();
+#endif
+}
+
 int libspdm_common_context_data_test_main(void)
 {
     const struct CMUnitTest spdm_common_context_data_tests[] = {
@@ -5394,6 +5516,9 @@ int libspdm_common_context_data_test_main(void)
         cmocka_unit_test(libspdm_test_reset_context_session_id_to_terminate_case84),
         /* with multiple keys a chain is checked with the certificate model of its slot */
         cmocka_unit_test_setup(libspdm_test_verify_peer_cert_chain_buffer_slot_cert_model_case85,
+                               libspdm_unit_test_reset_context),
+        /* the trust anchors of the two certificate chains of a hybrid algorithm */
+        cmocka_unit_test_setup(libspdm_test_hybrid_trust_anchor_case91,
                                libspdm_unit_test_reset_context),
     };
 

@@ -2725,6 +2725,144 @@ static void libspdm_test_crypt_pqc_certificate_eku(void **state)
 #endif /* LIBSPDM_ML_DSA_87_SUPPORT */
 }
 
+static void libspdm_test_crypt_dual_cert_chain(void **state)
+{
+#if (LIBSPDM_RSA_SSA_2048_SUPPORT) && (LIBSPDM_SHA256_SUPPORT)
+    void *data;
+    size_t data_size;
+    uint8_t *dual;
+    const void *first_chain;
+    size_t first_chain_size;
+    const void *second_chain;
+    size_t second_chain_size;
+    uint32_t pqc_asym_algo;
+    uint32_t base_asym_algo;
+
+#if (LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+    (LIBSPDM_ECDSA_P384_SUPPORT)
+    assert_true(libspdm_get_hybrid_asym_component_algo(
+                    SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384,
+                    &pqc_asym_algo, &base_asym_algo));
+    assert_int_equal(pqc_asym_algo, SPDM_ALGORITHMS_PQC_ASYM_ALGO_ML_DSA_87);
+    assert_int_equal(base_asym_algo, SPDM_ALGORITHMS_BASE_ASYM_ALGO_TPM_ALG_ECDSA_ECC_NIST_P384);
+#else
+    /* A hybrid algorithm that is not enabled has no components. */
+    assert_false(libspdm_get_hybrid_asym_component_algo(
+                     SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384,
+                     &pqc_asym_algo, &base_asym_algo));
+#endif
+    assert_false(libspdm_get_hybrid_asym_component_algo(0, &pqc_asym_algo, &base_asym_algo));
+
+    assert_true(libspdm_read_responder_public_certificate_chain(
+                    SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_256,
+                    SPDM_ALGORITHMS_BASE_ASYM_ALGO_TPM_ALG_RSASSA_2048,
+                    &data, &data_size, NULL, NULL));
+
+    dual = malloc(2 * data_size + 1);
+    assert_non_null(dual);
+    libspdm_copy_mem(dual, 2 * data_size + 1, data, data_size);
+    libspdm_copy_mem(dual + data_size, data_size + 1, data, data_size);
+    dual[2 * data_size] = 0;
+
+    /* Two chains are split by their Length. */
+    assert_true(libspdm_split_dual_cert_chain_buffer(
+                    SPDM_MESSAGE_VERSION_15, SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_256,
+                    dual, 2 * data_size, &first_chain, &first_chain_size,
+                    &second_chain, &second_chain_size));
+    assert_ptr_equal(first_chain, dual);
+    assert_int_equal(first_chain_size, data_size);
+    assert_ptr_equal(second_chain, dual + data_size);
+    assert_int_equal(second_chain_size, data_size);
+
+    /* One chain, and two chains with a trailing byte, are not two chains. */
+    assert_false(libspdm_split_dual_cert_chain_buffer(
+                     SPDM_MESSAGE_VERSION_15, SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_256,
+                     data, data_size, &first_chain, &first_chain_size,
+                     &second_chain, &second_chain_size));
+    assert_false(libspdm_split_dual_cert_chain_buffer(
+                     SPDM_MESSAGE_VERSION_15, SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_256,
+                     dual, 2 * data_size + 1, &first_chain, &first_chain_size,
+                     &second_chain, &second_chain_size));
+
+    /* An unknown hybrid algorithm, or a buffer of one chain, fails the verification. */
+    assert_false(libspdm_verify_dual_certificate_chain_buffer(
+                     SPDM_MESSAGE_VERSION_15, SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_256, 0,
+                     dual, 2 * data_size, false, SPDM_CERTIFICATE_INFO_CERT_MODEL_DEVICE_CERT));
+    assert_false(libspdm_verify_dual_certificate_chain_buffer(
+                     SPDM_MESSAGE_VERSION_15, SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_256,
+                     SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384,
+                     data, data_size, false, SPDM_CERTIFICATE_INFO_CERT_MODEL_DEVICE_CERT));
+
+    free(dual);
+    free(data);
+#else
+    skip();
+#endif
+}
+
+static void libspdm_test_crypt_hybrid_leaf_cert_public_key(void **state)
+{
+#if (LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+    (LIBSPDM_ECDSA_P384_SUPPORT) && (LIBSPDM_SHA384_SUPPORT)
+    void *pqc_chain;
+    size_t pqc_chain_size;
+    void *base_chain;
+    size_t base_chain_size;
+    uint8_t *dual;
+    void *public_key;
+    void *public_key_2nd;
+
+    assert_true(libspdm_read_pqc_responder_public_certificate_chain(
+                    SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384,
+                    SPDM_ALGORITHMS_PQC_ASYM_ALGO_ML_DSA_87,
+                    &pqc_chain, &pqc_chain_size, NULL, NULL));
+    assert_true(libspdm_read_responder_public_certificate_chain(
+                    SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384,
+                    SPDM_ALGORITHMS_BASE_ASYM_ALGO_TPM_ALG_ECDSA_ECC_NIST_P384,
+                    &base_chain, &base_chain_size, NULL, NULL));
+
+    /* The two certificate chains of a slot: the PQC one followed by the traditional one. */
+    dual = malloc(pqc_chain_size + base_chain_size);
+    assert_non_null(dual);
+    libspdm_copy_mem(dual, pqc_chain_size + base_chain_size, pqc_chain, pqc_chain_size);
+    libspdm_copy_mem(dual + pqc_chain_size, base_chain_size, base_chain, base_chain_size);
+
+    assert_true(libspdm_verify_dual_certificate_chain_buffer(
+                    SPDM_MESSAGE_VERSION_15, SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384,
+                    SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384,
+                    dual, pqc_chain_size + base_chain_size, false,
+                    SPDM_CERTIFICATE_INFO_CERT_MODEL_DEVICE_CERT));
+
+    /* The leaf public key of the first chain is the PQC key, and the one of the second chain is
+     * the traditional key. */
+    assert_true(libspdm_get_hybrid_leaf_cert_public_key_from_cert_chain(
+                    SPDM_MESSAGE_VERSION_15, SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384,
+                    SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384,
+                    dual, pqc_chain_size + base_chain_size, &public_key, &public_key_2nd));
+    assert_non_null(public_key);
+    assert_non_null(public_key_2nd);
+    libspdm_pqc_asym_free(SPDM_ALGORITHMS_PQC_ASYM_ALGO_ML_DSA_87, public_key);
+    libspdm_asym_free(SPDM_ALGORITHMS_BASE_ASYM_ALGO_TPM_ALG_ECDSA_ECC_NIST_P384, public_key_2nd);
+
+    /* One chain only, and a wrong algorithm, fail and return no public key. */
+    assert_false(libspdm_get_hybrid_leaf_cert_public_key_from_cert_chain(
+                     SPDM_MESSAGE_VERSION_15, SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384,
+                     SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384,
+                     pqc_chain, pqc_chain_size, &public_key, &public_key_2nd));
+    assert_null(public_key);
+    assert_null(public_key_2nd);
+    assert_false(libspdm_get_hybrid_leaf_cert_public_key_from_cert_chain(
+                     SPDM_MESSAGE_VERSION_15, SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384, 0,
+                     dual, pqc_chain_size + base_chain_size, &public_key, &public_key_2nd));
+
+    free(dual);
+    free(pqc_chain);
+    free(base_chain);
+#else
+    skip();
+#endif
+}
+
 static void libspdm_test_crypt_is_root_certificate(void **state)
 {
     void *cert;
@@ -3038,6 +3176,8 @@ static int libspdm_crypt_lib_test_main(void)
         cmocka_unit_test(libspdm_test_crypt_no_certificate),
         cmocka_unit_test(libspdm_test_crypt_responder_certificate_eku),
         cmocka_unit_test(libspdm_test_crypt_pqc_certificate_eku),
+        cmocka_unit_test(libspdm_test_crypt_dual_cert_chain),
+        cmocka_unit_test(libspdm_test_crypt_hybrid_leaf_cert_public_key),
         cmocka_unit_test(libspdm_test_crypt_is_root_certificate),
         cmocka_unit_test(libspdm_test_crypt_spdm_get_dmtf_subject_alt_name_buffer_size),
         cmocka_unit_test(libspdm_test_crypt_spdm_verify_cert_chain_data_malformed),

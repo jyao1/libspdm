@@ -699,7 +699,19 @@ libspdm_return_t libspdm_set_data(void *spdm_context, libspdm_data_type_t data_t
             peer_pqc_asym_algo = context->connection_info.algorithm.req_pqc_asym_alg;
         }
 
-        if (peer_pqc_asym_algo != 0) {
+        if (context->local_context.is_requester ?
+            (context->connection_info.algorithm.hybrid_asym_algo != 0) :
+            (context->connection_info.algorithm.req_hybrid_asym_alg != 0)) {
+            status = libspdm_get_hybrid_leaf_cert_public_key_from_cert_chain(
+                libspdm_get_connection_version(context),
+                context->connection_info.algorithm.base_hash_algo,
+                context->local_context.is_requester ?
+                context->connection_info.algorithm.hybrid_asym_algo :
+                context->connection_info.algorithm.req_hybrid_asym_alg,
+                (uint8_t *)(size_t)data, data_size,
+                &context->connection_info.peer_used_cert_chain[slot_id].leaf_cert_public_key,
+                &context->connection_info.peer_used_cert_chain[slot_id].leaf_cert_public_key_2nd);
+        } else if (peer_pqc_asym_algo != 0) {
             status = libspdm_get_pqc_leaf_cert_public_key_from_cert_chain(
                 context->connection_info.algorithm.base_hash_algo,
                 peer_pqc_asym_algo,

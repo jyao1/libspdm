@@ -15,6 +15,86 @@ uint32_t libspdm_get_cert_chain_length(
     return cert_chain_header->length;
 }
 
+bool libspdm_get_hybrid_asym_component_algo(uint32_t hybrid_asym_algo,
+                                            uint32_t *pqc_asym_algo, uint32_t *base_asym_algo)
+{
+    *pqc_asym_algo = SPDM_ALGORITHMS_PQC_ASYM_ALGO_ML_DSA_87;
+    switch (hybrid_asym_algo) {
+    case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384:
+#if ((LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+        (LIBSPDM_ECDSA_P384_SUPPORT))
+        *base_asym_algo = SPDM_ALGORITHMS_BASE_ASYM_ALGO_TPM_ALG_ECDSA_ECC_NIST_P384;
+        return true;
+#else
+        break;
+#endif
+    case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ED448:
+#if ((LIBSPDM_HYBRID_MLDSA87_ED448_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+        (LIBSPDM_EDDSA_ED448_SUPPORT))
+        *base_asym_algo = SPDM_ALGORITHMS_BASE_ASYM_ALGO_EDDSA_ED448;
+        return true;
+#else
+        break;
+#endif
+    case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_RSA3072_PSS:
+#if ((LIBSPDM_HYBRID_MLDSA87_RSA3072_PSS_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+        (LIBSPDM_RSA_PSS_3072_SUPPORT))
+        *base_asym_algo = SPDM_ALGORITHMS_BASE_ASYM_ALGO_TPM_ALG_RSAPSS_3072;
+        return true;
+#else
+        break;
+#endif
+    case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_RSA4096_PSS:
+#if ((LIBSPDM_HYBRID_MLDSA87_RSA4096_PSS_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+        (LIBSPDM_RSA_PSS_4096_SUPPORT))
+        *base_asym_algo = SPDM_ALGORITHMS_BASE_ASYM_ALGO_TPM_ALG_RSAPSS_4096;
+        return true;
+#else
+        break;
+#endif
+    default:
+        break;
+    }
+
+    *pqc_asym_algo = 0;
+    *base_asym_algo = 0;
+    return false;
+}
+
+bool libspdm_split_dual_cert_chain_buffer(uint8_t spdm_version, uint32_t base_hash_algo,
+                                          const void *cert_chain_buffer,
+                                          size_t cert_chain_buffer_size,
+                                          const void **first_chain, size_t *first_chain_size,
+                                          const void **second_chain, size_t *second_chain_size)
+{
+    size_t min_chain_size;
+    size_t first_size;
+    size_t second_size;
+    const uint8_t *second;
+
+    min_chain_size = sizeof(spdm_cert_chain_t) + libspdm_get_hash_size(base_hash_algo);
+    if (cert_chain_buffer_size < 2 * min_chain_size) {
+        return false;
+    }
+
+    first_size = libspdm_get_cert_chain_length(spdm_version, cert_chain_buffer);
+    if ((first_size < min_chain_size) || (first_size > cert_chain_buffer_size - min_chain_size)) {
+        return false;
+    }
+
+    second = (const uint8_t *)cert_chain_buffer + first_size;
+    second_size = libspdm_get_cert_chain_length(spdm_version, (const spdm_cert_chain_t *)second);
+    if (second_size != cert_chain_buffer_size - first_size) {
+        return false;
+    }
+
+    *first_chain = cert_chain_buffer;
+    *first_chain_size = first_size;
+    *second_chain = second;
+    *second_chain_size = second_size;
+    return true;
+}
+
 #if LIBSPDM_CERT_PARSE_SUPPORT
 
 /**pathLenConstraint is optional.
@@ -2002,6 +2082,42 @@ bool libspdm_verify_certificate_chain_buffer(
     return true;
 }
 
+bool libspdm_verify_dual_certificate_chain_buffer(
+    uint8_t spdm_version,
+    uint32_t base_hash_algo, uint32_t hybrid_asym_algo,
+    const void *cert_chain_buffer,
+    size_t cert_chain_buffer_size,
+    bool is_requester_cert, uint8_t cert_model)
+{
+    uint32_t pqc_asym_algo;
+    uint32_t base_asym_algo;
+    const void *first_chain;
+    size_t first_chain_size;
+    const void *second_chain;
+    size_t second_chain_size;
+
+    if (!libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &pqc_asym_algo,
+                                                &base_asym_algo)) {
+        return false;
+    }
+    if (!libspdm_split_dual_cert_chain_buffer(spdm_version, base_hash_algo,
+                                              cert_chain_buffer, cert_chain_buffer_size,
+                                              &first_chain, &first_chain_size,
+                                              &second_chain, &second_chain_size)) {
+        LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO,
+                       "!!! VerifyDualCertificateChainBuffer - FAIL (not two chains) !!!\n"));
+        return false;
+    }
+
+    /* The first chain uses the PQC algorithm and the second chain uses the traditional one. */
+    return libspdm_verify_certificate_chain_buffer(
+               spdm_version, base_hash_algo, 0, pqc_asym_algo,
+               first_chain, first_chain_size, is_requester_cert, cert_model) &&
+           libspdm_verify_certificate_chain_buffer(
+               spdm_version, base_hash_algo, base_asym_algo, 0,
+               second_chain, second_chain_size, is_requester_cert, cert_model);
+}
+
 bool libspdm_get_leaf_cert_public_key_from_cert_chain(uint32_t base_hash_algo,
                                                       uint32_t base_asym_alg,
                                                       uint8_t *cert_chain_data,
@@ -2067,6 +2183,50 @@ bool libspdm_get_pqc_leaf_cert_public_key_from_cert_chain(uint32_t base_hash_alg
         return false;
     }
 
+    return true;
+}
+
+bool libspdm_get_hybrid_leaf_cert_public_key_from_cert_chain(uint8_t spdm_version,
+                                                             uint32_t base_hash_algo,
+                                                             uint32_t hybrid_asym_algo,
+                                                             uint8_t *cert_chain_data,
+                                                             size_t cert_chain_data_size,
+                                                             void **public_key,
+                                                             void **public_key_2nd)
+{
+    uint32_t pqc_asym_algo;
+    uint32_t base_asym_algo;
+    const void *first_chain;
+    size_t first_chain_size;
+    const void *second_chain;
+    size_t second_chain_size;
+
+    *public_key = NULL;
+    *public_key_2nd = NULL;
+
+    if (!libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &pqc_asym_algo,
+                                                &base_asym_algo)) {
+        return false;
+    }
+    if (!libspdm_split_dual_cert_chain_buffer(spdm_version, base_hash_algo,
+                                              cert_chain_data, cert_chain_data_size,
+                                              &first_chain, &first_chain_size,
+                                              &second_chain, &second_chain_size)) {
+        return false;
+    }
+
+    if (!libspdm_get_pqc_leaf_cert_public_key_from_cert_chain(
+            base_hash_algo, pqc_asym_algo, (uint8_t *)(size_t)first_chain, first_chain_size,
+            public_key)) {
+        return false;
+    }
+    if (!libspdm_get_leaf_cert_public_key_from_cert_chain(
+            base_hash_algo, base_asym_algo, (uint8_t *)(size_t)second_chain, second_chain_size,
+            public_key_2nd)) {
+        libspdm_pqc_asym_free(pqc_asym_algo, *public_key);
+        *public_key = NULL;
+        return false;
+    }
     return true;
 }
 

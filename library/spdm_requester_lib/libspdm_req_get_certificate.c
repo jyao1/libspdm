@@ -26,6 +26,9 @@
  * @param  trust_anchor      A buffer to hold the trust_anchor which is used to validate the peer
  *                           certificate, if not NULL.
  * @param  trust_anchor_size A buffer to hold the trust_anchor_size, if not NULL.
+ * @param  trust_anchor_2nd       A buffer to hold the trust_anchor of the second (traditional)
+ *                                certificate chain of a hybrid asymmetric algorithm, if not NULL.
+ * @param  trust_anchor_2nd_size  A buffer to hold the trust_anchor_2nd_size, if not NULL.
  *
  * @retval LIBSPDM_STATUS_SUCCESS
  *         GET_CERTIFICATE was sent and CERTIFICATE was received.
@@ -60,6 +63,8 @@ static libspdm_return_t libspdm_try_get_large_certificate(libspdm_context_t *spd
                                                           void *cert_chain,
                                                           const void **trust_anchor,
                                                           size_t *trust_anchor_size,
+                                                          const void **trust_anchor_2nd,
+                                                          size_t *trust_anchor_2nd_size,
                                                           bool slot_storage_size_requested,
                                                           uint32_t *slot_storage_size)
 {
@@ -476,6 +481,12 @@ static libspdm_return_t libspdm_try_get_large_certificate(libspdm_context_t *spd
         result = spdm_context->local_context.verify_peer_spdm_cert_chain (
             spdm_context, slot_id, cert_chain_size_internal, cert_chain,
             trust_anchor, trust_anchor_size);
+        if (trust_anchor_2nd != NULL) {
+            *trust_anchor_2nd = NULL;
+        }
+        if (trust_anchor_2nd_size != NULL) {
+            *trust_anchor_2nd_size = 0;
+        }
         if (!result) {
             status = LIBSPDM_STATUS_VERIF_FAIL;
             goto done;
@@ -491,7 +502,7 @@ static libspdm_return_t libspdm_try_get_large_certificate(libspdm_context_t *spd
         /*verify peer cert chain authority*/
         result = libspdm_verify_peer_cert_chain_buffer_authority(
             spdm_context, cert_chain,cert_chain_size_internal,
-            trust_anchor, trust_anchor_size);
+            trust_anchor, trust_anchor_size, trust_anchor_2nd, trust_anchor_2nd_size);
         if (!result) {
             status = LIBSPDM_STATUS_VERIF_NO_AUTHORITY;
         }
@@ -517,7 +528,16 @@ static libspdm_return_t libspdm_try_get_large_certificate(libspdm_context_t *spd
         libspdm_get_hash_size(spdm_context->connection_info.algorithm.base_hash_algo);
 
     libspdm_free_peer_leaf_cert_public_key(spdm_context, slot_id);
-    if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
+    if (spdm_context->connection_info.algorithm.hybrid_asym_algo != 0) {
+        /* A slot of a hybrid algorithm has two certificate chains and two leaf public keys. */
+        result = libspdm_get_hybrid_leaf_cert_public_key_from_cert_chain(
+            libspdm_get_connection_version(spdm_context),
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            spdm_context->connection_info.algorithm.hybrid_asym_algo,
+            cert_chain, cert_chain_size_internal,
+            &spdm_context->connection_info.peer_used_cert_chain[slot_id].leaf_cert_public_key,
+            &spdm_context->connection_info.peer_used_cert_chain[slot_id].leaf_cert_public_key_2nd);
+    } else if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
         result = libspdm_get_pqc_leaf_cert_public_key_from_cert_chain(
             spdm_context->connection_info.algorithm.base_hash_algo,
             spdm_context->connection_info.algorithm.pqc_asym_algo,
@@ -543,13 +563,16 @@ done:
     return status;
 }
 
-libspdm_return_t libspdm_get_certificate_ex(void *spdm_context, const uint32_t *session_id,
-                                            uint8_t slot_id,
-                                            uint32_t length,
-                                            size_t *cert_chain_size,
-                                            void *cert_chain,
-                                            const void **trust_anchor,
-                                            size_t *trust_anchor_size)
+libspdm_return_t libspdm_get_certificate_ex_hybrid(void *spdm_context,
+                                                   const uint32_t *session_id,
+                                                   uint8_t slot_id,
+                                                   uint32_t length,
+                                                   size_t *cert_chain_size,
+                                                   void *cert_chain,
+                                                   const void **trust_anchor,
+                                                   size_t *trust_anchor_size,
+                                                   const void **trust_anchor_2nd,
+                                                   size_t *trust_anchor_2nd_size)
 {
     libspdm_context_t *context;
     size_t retry;
@@ -563,7 +586,8 @@ libspdm_return_t libspdm_get_certificate_ex(void *spdm_context, const uint32_t *
     do {
         status = libspdm_try_get_large_certificate(context, session_id, slot_id, length,
                                                    cert_chain_size, cert_chain, trust_anchor,
-                                                   trust_anchor_size, false, NULL);
+                                                   trust_anchor_size, trust_anchor_2nd,
+                                                   trust_anchor_2nd_size, false, NULL);
         if (status != LIBSPDM_STATUS_BUSY_PEER) {
             return status;
         }
@@ -572,6 +596,19 @@ libspdm_return_t libspdm_get_certificate_ex(void *spdm_context, const uint32_t *
     } while (retry-- != 0);
 
     return status;
+}
+
+libspdm_return_t libspdm_get_certificate_ex(void *spdm_context, const uint32_t *session_id,
+                                            uint8_t slot_id,
+                                            uint32_t length,
+                                            size_t *cert_chain_size,
+                                            void *cert_chain,
+                                            const void **trust_anchor,
+                                            size_t *trust_anchor_size)
+{
+    return libspdm_get_certificate_ex_hybrid(spdm_context, session_id, slot_id, length,
+                                             cert_chain_size, cert_chain,
+                                             trust_anchor, trust_anchor_size, NULL, NULL);
 }
 
 libspdm_return_t libspdm_get_certificate(void *spdm_context, const uint32_t *session_id,
@@ -598,7 +635,7 @@ libspdm_return_t libspdm_get_slot_storage_size(void *spdm_context, const uint32_
     retry_delay_time = context->retry_delay_time;
     do {
         status = libspdm_try_get_large_certificate(context, session_id, slot_id, 0,
-                                                   NULL, NULL, NULL, NULL,
+                                                   NULL, NULL, NULL, NULL, NULL, NULL,
                                                    true, slot_storage_size);
         if (status != LIBSPDM_STATUS_BUSY_PEER) {
             return status;

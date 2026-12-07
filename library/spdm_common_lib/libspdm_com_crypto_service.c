@@ -140,9 +140,46 @@ bool libspdm_get_local_public_key_buffer(void *spdm_context,
 void libspdm_free_peer_leaf_cert_public_key(libspdm_context_t *context, uint8_t slot_id)
 {
     void *pubkey_context;
+    uint32_t pqc_asym_algo;
+    uint32_t base_asym_algo;
 
     pubkey_context = context->connection_info.peer_used_cert_chain[slot_id].leaf_cert_public_key;
     if (pubkey_context == NULL) {
+        return;
+    }
+
+    /* The two leaf public keys of a hybrid asymmetric algorithm. */
+    if (context->local_context.is_requester) {
+        pqc_asym_algo = 0;
+        base_asym_algo = 0;
+        if (context->connection_info.algorithm.hybrid_asym_algo != 0) {
+            (void)libspdm_get_hybrid_asym_component_algo(
+                context->connection_info.algorithm.hybrid_asym_algo,
+                &pqc_asym_algo, &base_asym_algo);
+        }
+    } else {
+        pqc_asym_algo = 0;
+        base_asym_algo = 0;
+        if (context->connection_info.algorithm.req_hybrid_asym_alg != 0) {
+            (void)libspdm_get_hybrid_asym_component_algo(
+                context->connection_info.algorithm.req_hybrid_asym_alg,
+                &pqc_asym_algo, &base_asym_algo);
+        }
+    }
+    if (pqc_asym_algo != 0) {
+        if (context->local_context.is_requester) {
+            libspdm_pqc_asym_free(pqc_asym_algo, pubkey_context);
+            libspdm_asym_free(base_asym_algo,
+                              context->connection_info.peer_used_cert_chain[slot_id]
+                              .leaf_cert_public_key_2nd);
+        } else {
+            libspdm_req_pqc_asym_free(pqc_asym_algo, pubkey_context);
+            libspdm_req_asym_free((uint16_t)base_asym_algo,
+                                  context->connection_info.peer_used_cert_chain[slot_id]
+                                  .leaf_cert_public_key_2nd);
+        }
+        context->connection_info.peer_used_cert_chain[slot_id].leaf_cert_public_key = NULL;
+        context->connection_info.peer_used_cert_chain[slot_id].leaf_cert_public_key_2nd = NULL;
         return;
     }
 
@@ -702,7 +739,22 @@ bool libspdm_verify_peer_cert_chain_buffer_integrity(libspdm_context_t *spdm_con
         }
     }
 
-    if (is_requester) {
+    if (is_requester && (spdm_context->connection_info.algorithm.hybrid_asym_algo != 0)) {
+        /* A slot of a hybrid asymmetric signing algorithm has two certificate chains. */
+        result = libspdm_verify_dual_certificate_chain_buffer(
+            libspdm_get_connection_version(spdm_context),
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            spdm_context->connection_info.algorithm.hybrid_asym_algo,
+            cert_chain_buffer, cert_chain_buffer_size,
+            false, cert_model);
+    } else if (!is_requester && (spdm_context->connection_info.algorithm.req_hybrid_asym_alg != 0)) {
+        result = libspdm_verify_dual_certificate_chain_buffer(
+            libspdm_get_connection_version(spdm_context),
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            spdm_context->connection_info.algorithm.req_hybrid_asym_alg,
+            cert_chain_buffer, cert_chain_buffer_size,
+            true, cert_model);
+    } else if (is_requester) {
         result = libspdm_verify_certificate_chain_buffer(
             libspdm_get_connection_version(spdm_context),
             spdm_context->connection_info.algorithm.base_hash_algo,
@@ -723,11 +775,12 @@ bool libspdm_verify_peer_cert_chain_buffer_integrity(libspdm_context_t *spdm_con
     return result;
 }
 
-bool libspdm_verify_peer_cert_chain_buffer_authority(libspdm_context_t *spdm_context,
-                                                     const void *cert_chain_buffer,
-                                                     size_t cert_chain_buffer_size,
-                                                     const void **trust_anchor,
-                                                     size_t *trust_anchor_size)
+static bool libspdm_verify_peer_single_cert_chain_buffer_authority(
+    libspdm_context_t *spdm_context,
+    const void *cert_chain_buffer,
+    size_t cert_chain_buffer_size,
+    const void **trust_anchor,
+    size_t *trust_anchor_size)
 {
     const uint8_t *root_cert;
     size_t root_cert_size;
@@ -821,6 +874,54 @@ bool libspdm_verify_peer_cert_chain_buffer_authority(libspdm_context_t *spdm_con
     LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO, "!!! verify_peer_cert_chain_buffer - PASS !!!\n"));
 
     return true;
+}
+
+bool libspdm_verify_peer_cert_chain_buffer_authority(libspdm_context_t *spdm_context,
+                                                     const void *cert_chain_buffer,
+                                                     size_t cert_chain_buffer_size,
+                                                     const void **trust_anchor,
+                                                     size_t *trust_anchor_size,
+                                                     const void **trust_anchor_2nd,
+                                                     size_t *trust_anchor_2nd_size)
+{
+    uint32_t hybrid_asym_algo;
+    const void *first_chain;
+    size_t first_chain_size;
+    const void *second_chain;
+    size_t second_chain_size;
+
+    if (trust_anchor_2nd != NULL) {
+        *trust_anchor_2nd = NULL;
+    }
+    if (trust_anchor_2nd_size != NULL) {
+        *trust_anchor_2nd_size = 0;
+    }
+
+    if (spdm_context->local_context.is_requester) {
+        hybrid_asym_algo = spdm_context->connection_info.algorithm.hybrid_asym_algo;
+    } else {
+        hybrid_asym_algo = spdm_context->connection_info.algorithm.req_hybrid_asym_alg;
+    }
+    if (hybrid_asym_algo == 0) {
+        return libspdm_verify_peer_single_cert_chain_buffer_authority(
+            spdm_context, cert_chain_buffer, cert_chain_buffer_size,
+            trust_anchor, trust_anchor_size);
+    }
+
+    /* The root certificate of each of the two certificate chains must be trusted. */
+    if (!libspdm_split_dual_cert_chain_buffer(
+            libspdm_get_connection_version(spdm_context),
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            cert_chain_buffer, cert_chain_buffer_size,
+            &first_chain, &first_chain_size, &second_chain, &second_chain_size)) {
+        return false;
+    }
+    return libspdm_verify_peer_single_cert_chain_buffer_authority(
+               spdm_context, first_chain, first_chain_size,
+               trust_anchor, trust_anchor_size) &&
+           libspdm_verify_peer_single_cert_chain_buffer_authority(
+               spdm_context, second_chain, second_chain_size,
+               trust_anchor_2nd, trust_anchor_2nd_size);
 }
 #endif
 

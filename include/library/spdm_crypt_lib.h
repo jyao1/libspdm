@@ -1171,6 +1171,65 @@ bool libspdm_verify_certificate_chain_buffer(
     bool is_requester_cert, uint8_t cert_model);
 
 /**
+ * This function returns the PQC and traditional signing algorithms of a hybrid asymmetric
+ * signing algorithm. The first certificate chain of a slot uses the PQC algorithm and the second
+ * one uses the traditional algorithm.
+ *
+ * @param  hybrid_asym_algo  SPDM hybrid_asym_algo
+ * @param  pqc_asym_algo     SPDM pqc_asym_algo of the first certificate chain.
+ * @param  base_asym_algo    SPDM base_asym_algo of the second certificate chain.
+ *
+ * @retval true   The hybrid asymmetric signing algorithm is known.
+ * @retval false  The hybrid asymmetric signing algorithm is unknown.
+ **/
+bool libspdm_get_hybrid_asym_component_algo(uint32_t hybrid_asym_algo,
+                                            uint32_t *pqc_asym_algo, uint32_t *base_asym_algo);
+
+/**
+ * This function splits a buffer of two certificate chains, each including spdm_cert_chain_t
+ * header, using the length field of the header of each chain.
+ *
+ * @param  spdm_version            One of SPDM_MESSAGE_VERSION_* macros.
+ * @param  base_hash_algo          SPDM base_hash_algo
+ * @param  cert_chain_buffer       The buffer of the two certificate chains.
+ * @param  cert_chain_buffer_size  Size in bytes of the buffer.
+ * @param  first_chain             The first certificate chain.
+ * @param  first_chain_size        Size in bytes of the first certificate chain.
+ * @param  second_chain            The second certificate chain.
+ * @param  second_chain_size       Size in bytes of the second certificate chain.
+ *
+ * @retval true   The buffer is exactly two certificate chains.
+ * @retval false  The buffer is not exactly two certificate chains.
+ **/
+bool libspdm_split_dual_cert_chain_buffer(uint8_t spdm_version, uint32_t base_hash_algo,
+                                          const void *cert_chain_buffer,
+                                          size_t cert_chain_buffer_size,
+                                          const void **first_chain, size_t *first_chain_size,
+                                          const void **second_chain, size_t *second_chain_size);
+
+/**
+ * This function verifies the integrity of a buffer of two certificate chains, each including
+ * spdm_cert_chain_t header, of a hybrid asymmetric signing algorithm.
+ *
+ * @param  spdm_version            One of SPDM_MESSAGE_VERSION_* macros.
+ * @param  base_hash_algo          SPDM base_hash_algo
+ * @param  hybrid_asym_algo        SPDM hybrid_asym_algo
+ * @param  cert_chain_buffer       The buffer of the two certificate chains.
+ * @param  cert_chain_buffer_size  Size in bytes of the buffer.
+ * @param  is_requester_cert       Is the function verifying requester or responder cert.
+ * @param  cert_model              One of the SPDM_CERTIFICATE_INFO_CERT_MODEL_* macros.
+ *
+ * @retval true   Both certificate chains integrity verification pass.
+ * @retval false  Certificate chain buffer integrity verification fail.
+ **/
+bool libspdm_verify_dual_certificate_chain_buffer(
+    uint8_t spdm_version,
+    uint32_t base_hash_algo, uint32_t hybrid_asym_algo,
+    const void *cert_chain_buffer,
+    size_t cert_chain_buffer_size,
+    bool is_requester_cert, uint8_t cert_model);
+
+/**
  * Returns the length field of an SPDM certificate chain header.
  * The field is 2 bytes followed by 2 reserved bytes before SPDM 1.4, and 4 bytes from SPDM 1.4.
  *
@@ -1221,6 +1280,32 @@ bool libspdm_get_pqc_leaf_cert_public_key_from_cert_chain(uint32_t base_hash_alg
                                                           uint8_t *cert_chain_data,
                                                           size_t cert_chain_data_size,
                                                           void **public_key);
+
+/**
+ * Retrieve the asymmetric public keys from the leaf certificates of the two SPDM certificate
+ * chains of a hybrid asymmetric algorithm. The first chain uses the PQC algorithm and the second
+ * one uses the traditional algorithm.
+ *
+ * @param  spdm_version          One of SPDM_MESSAGE_VERSION_* macros.
+ * @param  base_hash_algo        SPDM base_hash_algo.
+ * @param  hybrid_asym_algo      SPDM hybrid_asym_algo or req_hybrid_asym_alg.
+ * @param  cert_chain_data       The two certificate chains, each with spdm_cert_chain_t header.
+ * @param  cert_chain_data_size  Size in bytes of the two certificate chains.
+ * @param  public_key            Pointer to newly generated PQC asymmetric context which contain
+ *                               the public key of the first chain.
+ * @param  public_key_2nd        Pointer to newly generated asymmetric context which contain the
+ *                               public key of the second chain.
+ *
+ * @retval  true   Both public keys were retrieved successfully.
+ * @retval  false  Fail to retrieve the public keys.
+ **/
+bool libspdm_get_hybrid_leaf_cert_public_key_from_cert_chain(uint8_t spdm_version,
+                                                             uint32_t base_hash_algo,
+                                                             uint32_t hybrid_asym_algo,
+                                                             uint8_t *cert_chain_data,
+                                                             size_t cert_chain_data_size,
+                                                             void **public_key,
+                                                             void **public_key_2nd);
 
 /**
  * Verify req info format refer to PKCS#10.

@@ -456,7 +456,7 @@ libspdm_return_t libspdm_process_encap_response_certificate(
 
         /*verify peer cert chain authority*/
         result = libspdm_verify_peer_cert_chain_buffer_authority(
-            spdm_context, cert_chain_buffer, cert_chain_buffer_size, NULL, NULL);
+            spdm_context, cert_chain_buffer, cert_chain_buffer_size, NULL, NULL, NULL, NULL);
         if (!result) {
             status = LIBSPDM_STATUS_VERIF_NO_AUTHORITY;
         }
@@ -488,7 +488,16 @@ libspdm_return_t libspdm_process_encap_response_certificate(
         libspdm_get_hash_size(spdm_context->connection_info.algorithm.base_hash_algo);
 
     libspdm_free_peer_leaf_cert_public_key(spdm_context, slot_id);
-    if (spdm_context->connection_info.algorithm.req_pqc_asym_alg != 0) {
+    if (spdm_context->connection_info.algorithm.req_hybrid_asym_alg != 0) {
+        /* A slot of a hybrid algorithm has two certificate chains and two leaf public keys. */
+        result = libspdm_get_hybrid_leaf_cert_public_key_from_cert_chain(
+            libspdm_get_connection_version(spdm_context),
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            spdm_context->connection_info.algorithm.req_hybrid_asym_alg,
+            cert_chain_buffer, cert_chain_buffer_size,
+            &spdm_context->connection_info.peer_used_cert_chain[slot_id].leaf_cert_public_key,
+            &spdm_context->connection_info.peer_used_cert_chain[slot_id].leaf_cert_public_key_2nd);
+    } else if (spdm_context->connection_info.algorithm.req_pqc_asym_alg != 0) {
         result = libspdm_get_pqc_leaf_cert_public_key_from_cert_chain(
             spdm_context->connection_info.algorithm.base_hash_algo,
             spdm_context->connection_info.algorithm.req_pqc_asym_alg,
