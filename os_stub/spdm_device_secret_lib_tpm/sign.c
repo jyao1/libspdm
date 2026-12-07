@@ -104,6 +104,24 @@ bool libspdm_requester_data_sign(
 
     return result;
 }
+
+/* The TPM sample library has no hybrid asymmetric algorithm. */
+bool libspdm_requester_data_sign_hybrid(
+    void *spdm_context,
+    spdm_version_number_t spdm_version,
+    uint8_t key_pair_id, uint8_t op_code,
+    uint16_t req_base_asym_alg, uint32_t req_pqc_asym_alg, uint32_t req_hybrid_asym_alg,
+    uint32_t base_hash_algo, bool is_data_hash,
+    const uint8_t *message, size_t message_size,
+    uint8_t *signature, size_t *sig_size)
+{
+    if (req_hybrid_asym_alg != 0) {
+        return false;
+    }
+    return libspdm_requester_data_sign(
+        spdm_context, spdm_version, key_pair_id, op_code, req_base_asym_alg, req_pqc_asym_alg,
+        base_hash_algo, is_data_hash, message, message_size, signature, sig_size);
+}
 #endif /* (LIBSPDM_ENABLE_CAPABILITY_MUT_AUTH_CAP) || (...) */
 
 static const char *get_responder_key_handle(uint8_t slot_id)
@@ -186,4 +204,22 @@ bool libspdm_responder_data_sign(
     libspdm_asym_free(base_asym_algo, context);
 
     return result;
+}
+
+/* The TPM sample library has no hybrid asymmetric algorithm. */
+bool libspdm_responder_data_sign_hybrid(
+    void *spdm_context,
+    spdm_version_number_t spdm_version,
+    uint8_t key_pair_id, uint8_t op_code,
+    uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint32_t hybrid_asym_algo,
+    uint32_t base_hash_algo, bool is_data_hash,
+    const uint8_t *message, size_t message_size,
+    uint8_t *signature, size_t *sig_size)
+{
+    if (hybrid_asym_algo != 0) {
+        return false;
+    }
+    return libspdm_responder_data_sign(
+        spdm_context, spdm_version, key_pair_id, op_code, base_asym_algo, pqc_asym_algo,
+        base_hash_algo, is_data_hash, message, message_size, signature, sig_size);
 }
