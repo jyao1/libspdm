@@ -223,13 +223,7 @@ static libspdm_return_t libspdm_try_challenge(libspdm_context_t *spdm_context,
 
     /* -=[Process Response Phase]=- */
     hash_size = libspdm_get_hash_size(spdm_context->connection_info.algorithm.base_hash_algo);
-    if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
-        signature_size = libspdm_get_pqc_asym_signature_size(
-            spdm_context->connection_info.algorithm.pqc_asym_algo);
-    } else {
-        signature_size = libspdm_get_asym_signature_size(
-            spdm_context->connection_info.algorithm.base_asym_algo);
-    }
+    signature_size = libspdm_get_negotiated_signature_size(spdm_context, false);
     measurement_summary_hash_size = libspdm_get_measurement_summary_hash_size(
         spdm_context, true, measurement_hash_type);
 
