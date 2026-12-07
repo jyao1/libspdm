@@ -1162,6 +1162,74 @@ bool libspdm_generate_challenge_auth_signature(libspdm_context_t *spdm_context,
                                                uint8_t *signature);
 
 /**
+ * This function returns the size of the signature of the Responder (is_signer_requester is false)
+ * or of the Requester (is_signer_requester is true), of the negotiated algorithms. It is the size
+ * of the hybrid signature if a hybrid asymmetric algorithm is negotiated.
+ *
+ * @param  spdm_context        A pointer to the SPDM context.
+ * @param  is_signer_requester Indicate if the signer is a requester, or a responder.
+ *
+ * @return The size in bytes of the signature, or 0 if the algorithm is not supported.
+ **/
+uint32_t libspdm_get_negotiated_signature_size(const libspdm_context_t *spdm_context,
+                                               bool is_signer_requester);
+
+/**
+ * This function signs the message, or the hash of the message, with the negotiated algorithms
+ * of the Responder (is_signer_requester is false) or of the Requester (is_signer_requester is
+ * true). If a hybrid asymmetric algorithm is negotiated, it signs twice and the signature is the
+ * PQC signature followed by the traditional signature.
+ *
+ * @param  spdm_context         A pointer to the SPDM context.
+ * @param  is_signer_requester  Indicate if the signer is a requester, or a responder.
+ * @param  slot_id              The slot ID of the certificate chain of the key.
+ * @param  op_code              The SPDM opcode of the signing request.
+ * @param  is_data_hash         Indicate if the message is the hash of the data to sign.
+ * @param  message              The message or the hash of the message.
+ * @param  message_size         The size in bytes of the message.
+ * @param  signature            The buffer to store the signature.
+ * @param  signature_size       On input, the size of the buffer. On output, the size of the
+ *                              signature.
+ *
+ * @retval true   The signature is generated.
+ * @retval false  The signature is not generated.
+ **/
+bool libspdm_sign_negotiated_message(libspdm_context_t *spdm_context, bool is_signer_requester,
+                                     uint8_t slot_id, uint8_t op_code, bool is_data_hash,
+                                     const uint8_t *message, size_t message_size,
+                                     uint8_t *signature, size_t *signature_size);
+
+/**
+ * This function verifies the signature of the message, or of the hash of the message, with the
+ * negotiated algorithm of the Responder (is_verifier_requester is true) or of the Requester
+ * (is_verifier_requester is false). If a hybrid asymmetric algorithm is negotiated, the signature
+ * is the PQC signature followed by the traditional signature, which are verified with the two leaf
+ * public keys of the peer certificate chains of the slot, and both of them must be valid.
+ *
+ * @param  spdm_context           A pointer to the SPDM context.
+ * @param  is_verifier_requester  Indicate if the verifier is a requester, which verifies the
+ *                                signature of the Responder, or a responder, which verifies the
+ *                                signature of the Requester.
+ * @param  slot_id                The slot ID of the peer certificate chains. 0xFF or 0xF indicates
+ *                                the provisioned public key, which is the PQC public key followed
+ *                                by the traditional public key for a hybrid algorithm.
+ * @param  op_code                The SPDM opcode of the signed message.
+ * @param  message                The message, or the hash of the message if the transcript is not
+ *                                recorded.
+ * @param  message_size           The size in bytes of the message.
+ * @param  signature              The signature.
+ * @param  signature_size         The size in bytes of the signature.
+ *
+ * @retval true   The signature is valid.
+ * @retval false  The signature is invalid, or the verification could not be done.
+ **/
+bool libspdm_verify_negotiated_message(libspdm_context_t *spdm_context,
+                                       bool is_verifier_requester,
+                                       uint8_t slot_id, uint8_t op_code,
+                                       const uint8_t *message, size_t message_size,
+                                       const uint8_t *signature, size_t signature_size);
+
+/**
  * This function verifies the certificate chain hash.
  *
  * @param  spdm_context                  A pointer to the SPDM context.

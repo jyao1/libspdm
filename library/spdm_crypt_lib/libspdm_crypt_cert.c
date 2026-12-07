@@ -113,6 +113,19 @@ bool libspdm_split_csr(const void *csr, size_t csr_size,
     return *first_csr_size + *second_csr_size == csr_size;
 }
 
+bool libspdm_split_dual_public_key(const void *public_key, size_t public_key_size,
+                                   size_t *first_size, size_t *second_size)
+{
+    if (!libspdm_get_der_sequence_size(public_key, public_key_size, first_size)) {
+        return false;
+    }
+    if (!libspdm_get_der_sequence_size((const uint8_t *)public_key + *first_size,
+                                       public_key_size - *first_size, second_size)) {
+        return false;
+    }
+    return *first_size + *second_size == public_key_size;
+}
+
 bool libspdm_split_dual_cert_chain_buffer(uint8_t spdm_version, uint32_t base_hash_algo,
                                           const void *cert_chain_buffer,
                                           size_t cert_chain_buffer_size,

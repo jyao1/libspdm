@@ -632,3 +632,129 @@ bool libspdm_req_pqc_asym_sign_hash(
                                       message, message_size,
                                       signature, sig_size);
 }
+
+uint32_t libspdm_get_hybrid_asym_signature_size(uint32_t hybrid_asym_algo)
+{
+    uint32_t pqc_asym_algo;
+    uint32_t base_asym_algo;
+    uint32_t pqc_size;
+    uint32_t base_size;
+
+    if (!libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &pqc_asym_algo,
+                                                &base_asym_algo)) {
+        return 0;
+    }
+    pqc_size = libspdm_get_pqc_asym_signature_size(pqc_asym_algo);
+    base_size = libspdm_get_asym_signature_size(base_asym_algo);
+    if ((pqc_size == 0) || (base_size == 0)) {
+        return 0;
+    }
+    return pqc_size + base_size;
+}
+
+/* The signature is the PQC signature followed by the traditional signature, and both of them shall
+ * be valid. */
+static bool libspdm_hybrid_asym_verify_internal(
+    bool is_req, bool is_hash,
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t hybrid_asym_algo, uint32_t base_hash_algo,
+    void *pqc_context, void *base_context,
+    const uint8_t *message, size_t message_size,
+    const uint8_t *signature, size_t sig_size)
+{
+    uint32_t pqc_asym_algo;
+    uint32_t base_asym_algo;
+    size_t pqc_sig_size;
+
+    if (!libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &pqc_asym_algo,
+                                                &base_asym_algo)) {
+        return false;
+    }
+    pqc_sig_size = libspdm_get_pqc_asym_signature_size(pqc_asym_algo);
+    if ((pqc_sig_size == 0) ||
+        (sig_size != libspdm_get_hybrid_asym_signature_size(hybrid_asym_algo))) {
+        return false;
+    }
+
+    if (is_req) {
+        if (is_hash) {
+            return libspdm_req_pqc_asym_verify_hash(
+                       spdm_version, op_code, pqc_asym_algo, base_hash_algo, pqc_context,
+                       message, message_size, signature, pqc_sig_size) &&
+                   libspdm_req_asym_verify_hash(
+                       spdm_version, op_code, (uint16_t)base_asym_algo, base_hash_algo,
+                       base_context, message, message_size, signature + pqc_sig_size,
+                       sig_size - pqc_sig_size);
+        }
+        return libspdm_req_pqc_asym_verify(
+                   spdm_version, op_code, pqc_asym_algo, base_hash_algo, pqc_context,
+                   message, message_size, signature, pqc_sig_size) &&
+               libspdm_req_asym_verify(
+                   spdm_version, op_code, (uint16_t)base_asym_algo, base_hash_algo,
+                   base_context, message, message_size, signature + pqc_sig_size,
+                   sig_size - pqc_sig_size);
+    }
+
+    if (is_hash) {
+        return libspdm_pqc_asym_verify_hash(
+                   spdm_version, op_code, pqc_asym_algo, base_hash_algo, pqc_context,
+                   message, message_size, signature, pqc_sig_size) &&
+               libspdm_asym_verify_hash(
+                   spdm_version, op_code, base_asym_algo, base_hash_algo, base_context,
+                   message, message_size, signature + pqc_sig_size, sig_size - pqc_sig_size);
+    }
+    return libspdm_pqc_asym_verify(
+               spdm_version, op_code, pqc_asym_algo, base_hash_algo, pqc_context,
+               message, message_size, signature, pqc_sig_size) &&
+           libspdm_asym_verify(
+               spdm_version, op_code, base_asym_algo, base_hash_algo, base_context,
+               message, message_size, signature + pqc_sig_size, sig_size - pqc_sig_size);
+}
+
+bool libspdm_hybrid_asym_verify(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t hybrid_asym_algo, uint32_t base_hash_algo,
+    void *pqc_context, void *base_context,
+    const uint8_t *message, size_t message_size,
+    const uint8_t *signature, size_t sig_size)
+{
+    return libspdm_hybrid_asym_verify_internal(
+        false, false, spdm_version, op_code, hybrid_asym_algo, base_hash_algo,
+        pqc_context, base_context, message, message_size, signature, sig_size);
+}
+
+bool libspdm_hybrid_asym_verify_hash(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t hybrid_asym_algo, uint32_t base_hash_algo,
+    void *pqc_context, void *base_context,
+    const uint8_t *message_hash, size_t hash_size,
+    const uint8_t *signature, size_t sig_size)
+{
+    return libspdm_hybrid_asym_verify_internal(
+        false, true, spdm_version, op_code, hybrid_asym_algo, base_hash_algo,
+        pqc_context, base_context, message_hash, hash_size, signature, sig_size);
+}
+
+bool libspdm_req_hybrid_asym_verify(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t req_hybrid_asym_alg, uint32_t base_hash_algo,
+    void *pqc_context, void *base_context,
+    const uint8_t *message, size_t message_size,
+    const uint8_t *signature, size_t sig_size)
+{
+    return libspdm_hybrid_asym_verify_internal(
+        true, false, spdm_version, op_code, req_hybrid_asym_alg, base_hash_algo,
+        pqc_context, base_context, message, message_size, signature, sig_size);
+}
+
+bool libspdm_req_hybrid_asym_verify_hash(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t req_hybrid_asym_alg, uint32_t base_hash_algo,
+    void *pqc_context, void *base_context,
+    const uint8_t *message_hash, size_t hash_size,
+    const uint8_t *signature, size_t sig_size)
+{
+    return libspdm_hybrid_asym_verify_internal(
+        true, true, spdm_version, op_code, req_hybrid_asym_alg, base_hash_algo,
+        pqc_context, base_context, message_hash, hash_size, signature, sig_size);
+}

@@ -5170,6 +5170,157 @@ static void libspdm_test_reset_context_session_id_to_terminate_case84(void **sta
 }
 
 /**
+ * Test 86: the hybrid asymmetric signature, which is the PQC signature followed by the
+ *          traditional signature, and the two certificate chains of the signer.
+ * Expected behavior: the Responder signs twice, the Requester verifies both signatures, and a
+ *                    change of either signature fails the verification. A signature of one
+ *                    traditional algorithm, or of one PQC algorithm, is verified in the same way.
+ **/
+static void libspdm_test_hybrid_signature_case86(void **state)
+{
+#if (LIBSPDM_CERT_PARSE_SUPPORT) && (LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT) && \
+    (LIBSPDM_ML_DSA_87_SUPPORT) && (LIBSPDM_ECDSA_P384_SUPPORT) && \
+    (LIBSPDM_SHA384_SUPPORT) && !(LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT)
+    libspdm_test_context_t *spdm_test_context;
+    libspdm_context_t *spdm_context;
+    void *pqc_chain;
+    size_t pqc_chain_size;
+    void *base_chain;
+    size_t base_chain_size;
+    uint8_t *dual;
+    size_t dual_size;
+    uint8_t hash[LIBSPDM_MAX_HASH_SIZE];
+    /* LIBSPDM_MAX_ASYM_SIG_SIZE is the size of the largest traditional signature. */
+    uint8_t signature[8192];
+    size_t signature_size;
+    size_t hash_size;
+
+    spdm_test_context = *state;
+    spdm_context = spdm_test_context->spdm_context;
+    spdm_test_context->case_id = 0x56;
+
+    spdm_context->local_context.is_requester = true;
+    spdm_context->connection_info.version = SPDM_MESSAGE_VERSION_15 <<
+                                            SPDM_VERSION_NUMBER_SHIFT_BIT;
+    spdm_context->connection_info.algorithm.base_hash_algo =
+        SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384;
+    spdm_context->connection_info.algorithm.hybrid_asym_algo =
+        SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384;
+
+    assert_true(libspdm_read_pqc_responder_public_certificate_chain(
+                    SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384,
+                    SPDM_ALGORITHMS_PQC_ASYM_ALGO_ML_DSA_87,
+                    &pqc_chain, &pqc_chain_size, NULL, NULL));
+    assert_true(libspdm_read_responder_public_certificate_chain(
+                    SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384,
+                    SPDM_ALGORITHMS_BASE_ASYM_ALGO_TPM_ALG_ECDSA_ECC_NIST_P384,
+                    &base_chain, &base_chain_size, NULL, NULL));
+    dual_size = pqc_chain_size + base_chain_size;
+    dual = malloc(dual_size);
+    assert_non_null(dual);
+    libspdm_copy_mem(dual, dual_size, pqc_chain, pqc_chain_size);
+    libspdm_copy_mem(dual + pqc_chain_size, base_chain_size, base_chain, base_chain_size);
+
+    /* The Requester verifies the two certificate chains and stores the two leaf public keys. */
+    assert_true(libspdm_verify_peer_cert_chain_buffer_integrity(spdm_context, 0, dual,
+                                                                dual_size));
+    assert_true(libspdm_get_hybrid_leaf_cert_public_key_from_cert_chain(
+                    SPDM_MESSAGE_VERSION_15, SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384,
+                    SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384, dual, dual_size,
+                    &spdm_context->connection_info.peer_used_cert_chain[0].leaf_cert_public_key,
+                    &spdm_context->connection_info.peer_used_cert_chain[0]
+                    .leaf_cert_public_key_2nd));
+
+    /* The Responder signs the hash with both of its keys. */
+    assert_int_equal(libspdm_get_negotiated_signature_size(spdm_context, false), 4723);
+    libspdm_set_mem(hash, sizeof(hash), 0xAA);
+    signature_size = libspdm_get_negotiated_signature_size(spdm_context, false);
+    assert_true(libspdm_sign_negotiated_message(
+                    spdm_context, false, 0, SPDM_CHALLENGE_AUTH, true,
+                    hash, libspdm_get_hash_size(SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384),
+                    signature, &signature_size));
+    assert_int_equal(signature_size, 4723);
+
+    assert_true(libspdm_verify_negotiated_message(
+                    spdm_context, true, 0, SPDM_CHALLENGE_AUTH,
+                    hash, libspdm_get_hash_size(SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384),
+                    signature, signature_size));
+
+    /* A change of the PQC signature, or of the traditional signature, fails. */
+    signature[0] ^= 0x01;
+    assert_false(libspdm_verify_negotiated_message(
+                     spdm_context, true, 0, SPDM_CHALLENGE_AUTH,
+                     hash, libspdm_get_hash_size(SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384),
+                     signature, signature_size));
+    signature[0] ^= 0x01;
+    signature[signature_size - 1] ^= 0x01;
+    assert_false(libspdm_verify_negotiated_message(
+                     spdm_context, true, 0, SPDM_CHALLENGE_AUTH,
+                     hash, libspdm_get_hash_size(SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384),
+                     signature, signature_size));
+    signature[signature_size - 1] ^= 0x01;
+    assert_false(libspdm_verify_negotiated_message(
+                     spdm_context, true, 0, SPDM_CHALLENGE_AUTH,
+                     hash, libspdm_get_hash_size(SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384),
+                     signature, signature_size - 1));
+
+    libspdm_free_peer_leaf_cert_public_key(spdm_context, 0);
+
+    /* Without a hybrid algorithm, the signature is of one traditional algorithm, or of one PQC
+     * algorithm. */
+    hash_size = libspdm_get_hash_size(SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384);
+    spdm_context->connection_info.algorithm.hybrid_asym_algo = 0;
+    spdm_context->connection_info.algorithm.base_asym_algo =
+        SPDM_ALGORITHMS_BASE_ASYM_ALGO_TPM_ALG_ECDSA_ECC_NIST_P384;
+    assert_true(libspdm_get_leaf_cert_public_key_from_cert_chain(
+                    SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384,
+                    SPDM_ALGORITHMS_BASE_ASYM_ALGO_TPM_ALG_ECDSA_ECC_NIST_P384,
+                    base_chain, base_chain_size,
+                    &spdm_context->connection_info.peer_used_cert_chain[0].leaf_cert_public_key));
+    signature_size = libspdm_get_negotiated_signature_size(spdm_context, false);
+    assert_int_equal(signature_size, 96);
+    assert_true(libspdm_sign_negotiated_message(
+                    spdm_context, false, 0, SPDM_CHALLENGE_AUTH, true, hash, hash_size,
+                    signature, &signature_size));
+    assert_true(libspdm_verify_negotiated_message(
+                    spdm_context, true, 0, SPDM_CHALLENGE_AUTH, hash, hash_size,
+                    signature, signature_size));
+    signature[0] ^= 0x01;
+    assert_false(libspdm_verify_negotiated_message(
+                     spdm_context, true, 0, SPDM_CHALLENGE_AUTH, hash, hash_size,
+                     signature, signature_size));
+    libspdm_free_peer_leaf_cert_public_key(spdm_context, 0);
+
+    spdm_context->connection_info.algorithm.base_asym_algo = 0;
+    spdm_context->connection_info.algorithm.pqc_asym_algo = SPDM_ALGORITHMS_PQC_ASYM_ALGO_ML_DSA_87;
+    assert_true(libspdm_get_pqc_leaf_cert_public_key_from_cert_chain(
+                    SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384,
+                    SPDM_ALGORITHMS_PQC_ASYM_ALGO_ML_DSA_87,
+                    pqc_chain, pqc_chain_size,
+                    &spdm_context->connection_info.peer_used_cert_chain[0].leaf_cert_public_key));
+    signature_size = libspdm_get_negotiated_signature_size(spdm_context, false);
+    assert_int_equal(signature_size, 4627);
+    assert_true(libspdm_sign_negotiated_message(
+                    spdm_context, false, 0, SPDM_CHALLENGE_AUTH, true, hash, hash_size,
+                    signature, &signature_size));
+    assert_true(libspdm_verify_negotiated_message(
+                    spdm_context, true, 0, SPDM_CHALLENGE_AUTH, hash, hash_size,
+                    signature, signature_size));
+    signature[0] ^= 0x01;
+    assert_false(libspdm_verify_negotiated_message(
+                     spdm_context, true, 0, SPDM_CHALLENGE_AUTH, hash, hash_size,
+                     signature, signature_size));
+    libspdm_free_peer_leaf_cert_public_key(spdm_context, 0);
+
+    free(dual);
+    free(pqc_chain);
+    free(base_chain);
+#else
+    skip();
+#endif
+}
+
+/**
  * Test 91: the trust anchors of the two certificate chains of a hybrid asymmetric algorithm.
  * Expected behavior: both roots must be provisioned. The trust anchor is the root of the PQC
  *                    chain and the second trust anchor is the root of the traditional chain. There
@@ -5516,6 +5667,9 @@ int libspdm_common_context_data_test_main(void)
         cmocka_unit_test(libspdm_test_reset_context_session_id_to_terminate_case84),
         /* with multiple keys a chain is checked with the certificate model of its slot */
         cmocka_unit_test_setup(libspdm_test_verify_peer_cert_chain_buffer_slot_cert_model_case85,
+                               libspdm_unit_test_reset_context),
+        /* the hybrid asymmetric signature */
+        cmocka_unit_test_setup(libspdm_test_hybrid_signature_case86,
                                libspdm_unit_test_reset_context),
         /* the trust anchors of the two certificate chains of a hybrid algorithm */
         cmocka_unit_test_setup(libspdm_test_hybrid_trust_anchor_case91,

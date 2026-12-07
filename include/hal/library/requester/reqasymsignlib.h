@@ -25,6 +25,9 @@
  * signing algorithm. On input, sig_size is the signature size of that algorithm, and the signature
  * must have exactly that size, because libspdm reads sig_size back only for debug output.
  *
+ * If a hybrid asymmetric algorithm is negotiated in SPDM 1.5, libspdm calls
+ * libspdm_requester_data_sign_hybrid instead of this function.
+ *
  * libspdm also calls this function for messages within a session, without identifying the
  * session.
  *
@@ -56,6 +59,36 @@ extern bool libspdm_requester_data_sign(
     spdm_version_number_t spdm_version,
     uint8_t key_pair_id, uint8_t op_code,
     uint16_t req_base_asym_alg, uint32_t req_pqc_asym_alg,
+    uint32_t base_hash_algo, bool is_data_hash,
+    const uint8_t *message, size_t message_size,
+    uint8_t *signature, size_t *sig_size);
+
+/**
+ * Sign an SPDM message data with a traditional, a PQC or a hybrid asymmetric algorithm.
+ *
+ * libspdm calls this function instead of libspdm_requester_data_sign, if a hybrid asymmetric
+ * algorithm is negotiated in SPDM 1.5. The parameters are those of libspdm_requester_data_sign, and
+ * the hybrid asymmetric algorithm. Only one of req_base_asym_alg, req_pqc_asym_alg and
+ * req_hybrid_asym_alg is not 0.
+ *
+ * The signature of a hybrid asymmetric algorithm is the signature of its PQC component followed by
+ * the signature of its traditional component, which are two signatures of the same message. Each of
+ * them is the one that libspdm_requester_data_sign returns for that component, which signs with the
+ * key of key_pair_id for the algorithm of that component. On input, sig_size is the signature size
+ * of the hybrid asymmetric algorithm, which is the sum of the two, and the signature must have
+ * exactly that size, because libspdm reads sig_size back only for debug output.
+ *
+ * @param  req_hybrid_asym_alg  Indicates the hybrid signing algorithm, which is a
+ *                              SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_* value.
+ *
+ * @retval true  signing success.
+ * @retval false signing fail.
+ **/
+extern bool libspdm_requester_data_sign_hybrid(
+    void *spdm_context,
+    spdm_version_number_t spdm_version,
+    uint8_t key_pair_id, uint8_t op_code,
+    uint16_t req_base_asym_alg, uint32_t req_pqc_asym_alg, uint32_t req_hybrid_asym_alg,
     uint32_t base_hash_algo, bool is_data_hash,
     const uint8_t *message, size_t message_size,
     uint8_t *signature, size_t *sig_size);

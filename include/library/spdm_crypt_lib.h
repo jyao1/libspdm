@@ -1203,6 +1203,22 @@ bool libspdm_split_csr(const void *csr, size_t csr_size,
                        size_t *first_csr_size, size_t *second_csr_size);
 
 /**
+ * This function splits the provisioned public key of a hybrid asymmetric signing algorithm, which
+ * is the DER-encoded PQC public key followed by the DER-encoded traditional public key.
+ *
+ * @param  public_key       The provisioned public key.
+ * @param  public_key_size  Size in bytes of the provisioned public key.
+ * @param  first_size       Size in bytes of the first (PQC) public key, at the start of the buffer.
+ * @param  second_size      Size in bytes of the second (traditional) public key, which follows
+ *                          the first one.
+ *
+ * @retval true   The buffer is exactly two public keys.
+ * @retval false  The buffer is not exactly two public keys.
+ **/
+bool libspdm_split_dual_public_key(const void *public_key, size_t public_key_size,
+                                   size_t *first_size, size_t *second_size);
+
+/**
  * This function splits a buffer of two certificate chains, each including spdm_cert_chain_t
  * header, using the length field of the header of each chain.
  *
@@ -1498,6 +1514,79 @@ bool libspdm_pqc_asym_sign_hash(
     void *context, const uint8_t *message_hash,
     size_t hash_size, uint8_t *signature,
     size_t *sig_size);
+
+/**
+ * This function returns the SPDM hybrid asymmetric signature size, which is the size of the PQC
+ * signature followed by the size of the traditional signature.
+ *
+ * @param  hybrid_asym_algo  SPDM hybrid_asym_algo or req_hybrid_asym_alg
+ *
+ * @return SPDM hybrid asymmetric signature size, or 0 if it is not supported.
+ **/
+uint32_t libspdm_get_hybrid_asym_signature_size(uint32_t hybrid_asym_algo);
+
+/**
+ * Verifies a hybrid asymmetric signature, which is the PQC signature followed by the traditional
+ * signature, of a message. Both of the signatures shall be valid.
+ *
+ * For SPDM 1.2 and later, it verifies the combined_spdm_prefix and the hash of the message, as
+ * libspdm_pqc_asym_verify and libspdm_asym_verify do.
+ *
+ * @param  spdm_version       Indicates the negotiated version.
+ * @param  op_code            The SPDM request or response code of the signed message.
+ * @param  hybrid_asym_algo   SPDM hybrid_asym_algo
+ * @param  base_hash_algo     SPDM base_hash_algo
+ * @param  pqc_context        Pointer to the asymmetric context of the PQC component for signature
+ *                            verification.
+ * @param  base_context       Pointer to the asymmetric context of the traditional component for
+ *                            signature verification.
+ * @param  message            Pointer to octet message to be checked (before hash).
+ * @param  message_size       Size of the message in bytes.
+ * @param  signature          Pointer to the hybrid asymmetric signature to be verified.
+ * @param  sig_size           Size of the signature in bytes, which is the one that
+ *                            libspdm_get_hybrid_asym_signature_size returns.
+ *
+ * @retval  true   Valid hybrid asymmetric signature.
+ * @retval  false  Invalid hybrid asymmetric signature or invalid asymmetric context.
+ **/
+bool libspdm_hybrid_asym_verify(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t hybrid_asym_algo, uint32_t base_hash_algo,
+    void *pqc_context, void *base_context,
+    const uint8_t *message, size_t message_size,
+    const uint8_t *signature, size_t sig_size);
+
+/**
+ * Verifies a hybrid asymmetric signature of the hash of a message. The parameters are those of
+ * libspdm_hybrid_asym_verify, with the hash of the message in place of the message.
+ **/
+bool libspdm_hybrid_asym_verify_hash(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t hybrid_asym_algo, uint32_t base_hash_algo,
+    void *pqc_context, void *base_context,
+    const uint8_t *message_hash, size_t hash_size,
+    const uint8_t *signature, size_t sig_size);
+
+/**
+ * Verifies a hybrid asymmetric signature of the Requester. The parameters are those of
+ * libspdm_hybrid_asym_verify, with the requester hybrid algorithm and the requester contexts.
+ **/
+bool libspdm_req_hybrid_asym_verify(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t req_hybrid_asym_alg, uint32_t base_hash_algo,
+    void *pqc_context, void *base_context,
+    const uint8_t *message, size_t message_size,
+    const uint8_t *signature, size_t sig_size);
+
+/**
+ * Verifies a hybrid asymmetric signature of the Requester, of the hash of a message.
+ **/
+bool libspdm_req_hybrid_asym_verify_hash(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t req_hybrid_asym_alg, uint32_t base_hash_algo,
+    void *pqc_context, void *base_context,
+    const uint8_t *message_hash, size_t hash_size,
+    const uint8_t *signature, size_t sig_size);
 
 /**
  * This function returns the SPDM requester asymmetric algorithm size.

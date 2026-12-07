@@ -2834,6 +2834,14 @@ static void libspdm_test_crypt_split_csr(void **state)
     assert_false(libspdm_split_csr(dual + 1, sizeof(dual) - 1, &first_csr_size,
                                    &second_csr_size));
     assert_false(libspdm_split_csr(padded, sizeof(padded), &first_csr_size, &second_csr_size));
+
+    /* A hybrid public key is exactly two public keys. */
+    assert_true(libspdm_split_dual_public_key(dual, sizeof(dual), &first_csr_size,
+                                              &second_csr_size));
+    assert_int_equal(first_csr_size, sizeof(short_csr));
+    assert_int_equal(second_csr_size, sizeof(long_csr));
+    assert_false(libspdm_split_dual_public_key(short_csr, sizeof(short_csr), &first_csr_size,
+                                               &second_csr_size));
 }
 
 static void libspdm_test_crypt_hybrid_leaf_cert_public_key(void **state)
