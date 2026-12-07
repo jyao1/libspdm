@@ -5,12 +5,13 @@
  **/
 
 #include "internal/libspdm_responder_lib.h"
+#include "internal/libspdm_crypt_lib.h"
 
 #if LIBSPDM_ENABLE_CAPABILITY_SET_CERT_CAP
 
 #if LIBSPDM_CERT_PARSE_SUPPORT
-/*set_cert verify cert_chain*/
-static bool libspdm_set_cert_verify_certchain(
+/*set_cert verify one cert_chain without the spdm_cert_chain_t header*/
+static bool libspdm_set_cert_verify_single_certchain(
     uint8_t spdm_version,
     const uint8_t *cert_chain, size_t cert_chain_size,
     uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint32_t base_hash_algo,
@@ -52,6 +53,54 @@ static bool libspdm_set_cert_verify_certchain(
 
     return true;
 }
+
+/*set_cert verify cert_chain, including the spdm_cert_chain_t header. If hybrid_asym_algo is not 0,
+ * it is the cert_chain of the PQC component followed by the cert_chain of the traditional
+ * component.*/
+static bool libspdm_set_cert_verify_certchain(
+    uint8_t spdm_version,
+    const uint8_t *cert_chain_buffer, size_t cert_chain_buffer_size,
+    uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint32_t hybrid_asym_algo,
+    uint32_t base_hash_algo, uint8_t cert_model)
+{
+    size_t header_size;
+    uint32_t hybrid_pqc_asym_algo;
+    uint32_t hybrid_base_asym_algo;
+    const void *first_chain;
+    size_t first_chain_size;
+    const void *second_chain;
+    size_t second_chain_size;
+
+    header_size = sizeof(spdm_cert_chain_t) + libspdm_get_hash_size(base_hash_algo);
+
+    if (hybrid_asym_algo == 0) {
+        if (cert_chain_buffer_size < header_size) {
+            return false;
+        }
+        return libspdm_set_cert_verify_single_certchain(
+                   spdm_version, cert_chain_buffer + header_size,
+                   cert_chain_buffer_size - header_size,
+                   base_asym_algo, pqc_asym_algo, base_hash_algo, cert_model);
+    }
+
+    /* A slot of a hybrid asymmetric signing algorithm has two certificate chains. The first chain
+     * uses the PQC algorithm and the second one uses the traditional algorithm. */
+    if (!libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &hybrid_pqc_asym_algo,
+                                                &hybrid_base_asym_algo) ||
+        !libspdm_split_dual_cert_chain_buffer(
+            spdm_version, base_hash_algo, cert_chain_buffer, cert_chain_buffer_size,
+            &first_chain, &first_chain_size, &second_chain, &second_chain_size)) {
+        return false;
+    }
+    return libspdm_set_cert_verify_single_certchain(
+               spdm_version, (const uint8_t *)first_chain + header_size,
+               first_chain_size - header_size,
+               0, hybrid_pqc_asym_algo, base_hash_algo, cert_model) &&
+           libspdm_set_cert_verify_single_certchain(
+               spdm_version, (const uint8_t *)second_chain + header_size,
+               second_chain_size - header_size,
+               hybrid_base_asym_algo, 0, base_hash_algo, cert_model);
+}
 #endif /*LIBSPDM_CERT_PARSE_SUPPORT*/
 
 libspdm_return_t libspdm_get_response_set_certificate(libspdm_context_t *spdm_context,
@@ -73,9 +122,6 @@ libspdm_return_t libspdm_get_response_set_certificate(libspdm_context_t *spdm_co
     size_t root_cert_hash_size;
     const spdm_cert_chain_t *cert_chain_header;
     uint32_t cert_chain_length;
-#if LIBSPDM_CERT_PARSE_SUPPORT
-    size_t cert_chain_size;
-#endif /*LIBSPDM_CERT_PARSE_SUPPORT*/
     const void * cert_chain;
     const void *full_cert_chain;
     size_t full_cert_chain_size;
@@ -238,6 +284,17 @@ libspdm_return_t libspdm_get_response_set_certificate(libspdm_context_t *spdm_co
         }
 
         /* erase slot_id cert_chain*/
+#if LIBSPDM_HYBRID_SUPPORT
+        result = libspdm_update_local_cert_chain_hybrid(
+            spdm_context,
+            session_id,
+            slot_id, key_pair_id, 0, 0, 0, 0, 0,
+            old_local_cert_chain,
+            old_local_cert_chain_size,
+            NULL, 0,
+            set_cert_model,
+            &need_reset, &is_busy);
+#else
         result = libspdm_update_local_cert_chain(
             spdm_context,
             session_id,
@@ -247,6 +304,7 @@ libspdm_return_t libspdm_get_response_set_certificate(libspdm_context_t *spdm_co
             NULL, 0,
             set_cert_model,
             &need_reset, &is_busy);
+#endif
         if (!result) {
             if (is_busy) {
                 return libspdm_generate_error_response(spdm_context,
@@ -284,7 +342,12 @@ libspdm_return_t libspdm_get_response_set_certificate(libspdm_context_t *spdm_co
                                                    response_size, response);
         }
 
-        if ((cert_chain_length > SPDM_MAX_CERTIFICATE_CHAIN_SIZE) &&
+        if (spdm_context->connection_info.algorithm.hybrid_asym_algo != 0) {
+            /* A slot of a hybrid asymmetric signing algorithm has two certificate chains. */
+            full_cert_chain_size = request_size - sizeof(spdm_set_certificate_request_t);
+        }
+
+        if ((full_cert_chain_size > SPDM_MAX_CERTIFICATE_CHAIN_SIZE) &&
             (!libspdm_is_capabilities_flag_supported(
                  spdm_context, false, 0,
                  SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_LARGE_RESP_CAP))) {
@@ -293,22 +356,15 @@ libspdm_return_t libspdm_get_response_set_certificate(libspdm_context_t *spdm_co
                                                    response_size, response);
         }
 
-        /*point to actual cert_chain*/
-        cert_chain = (const void*)((const uint8_t *)cert_chain
-                                   + sizeof(spdm_cert_chain_t) + root_cert_hash_size);
-
 #if LIBSPDM_CERT_PARSE_SUPPORT
-        /*get actual cert_chain size*/
-        cert_chain_size = cert_chain_length - sizeof(spdm_cert_chain_t) -
-                          root_cert_hash_size;
-
         /*check the cert_chain*/
-        result = libspdm_set_cert_verify_certchain(spdm_version,
-                                                   cert_chain, cert_chain_size,
-                                                   spdm_context->connection_info.algorithm.base_asym_algo,
-                                                   spdm_context->connection_info.algorithm.pqc_asym_algo,
-                                                   spdm_context->connection_info.algorithm.base_hash_algo,
-                                                   set_cert_model);
+        result = libspdm_set_cert_verify_certchain(
+            spdm_version, full_cert_chain, full_cert_chain_size,
+            spdm_context->connection_info.algorithm.base_asym_algo,
+            spdm_context->connection_info.algorithm.pqc_asym_algo,
+            spdm_context->connection_info.algorithm.hybrid_asym_algo,
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            set_cert_model);
         if (!result) {
             return libspdm_generate_error_response(spdm_context,
                                                    SPDM_ERROR_CODE_UNSPECIFIED, 0,
@@ -316,6 +372,24 @@ libspdm_return_t libspdm_get_response_set_certificate(libspdm_context_t *spdm_co
         }
 #endif /*LIBSPDM_CERT_PARSE_SUPPORT*/
         /* set certificate to NV*/
+#if LIBSPDM_HYBRID_SUPPORT
+        result = libspdm_update_local_cert_chain_hybrid(
+            spdm_context,
+            session_id,
+            slot_id,
+            key_pair_id,
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            spdm_context->connection_info.algorithm.base_asym_algo,
+            spdm_context->connection_info.algorithm.pqc_asym_algo,
+            spdm_context->connection_info.algorithm.hybrid_asym_algo,
+            root_cert_hash_size,
+            old_local_cert_chain,
+            old_local_cert_chain_size,
+            full_cert_chain,
+            &full_cert_chain_size,
+            set_cert_model,
+            &need_reset, &is_busy);
+#else
         result = libspdm_update_local_cert_chain(
             spdm_context,
             session_id,
@@ -331,6 +405,7 @@ libspdm_return_t libspdm_get_response_set_certificate(libspdm_context_t *spdm_co
             &full_cert_chain_size,
             set_cert_model,
             &need_reset, &is_busy);
+#endif
 
         if (!result) {
             if (is_busy) {
