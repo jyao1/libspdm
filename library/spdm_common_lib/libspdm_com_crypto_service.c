@@ -882,6 +882,344 @@ bool libspdm_verify_peer_cert_chain_buffer_authority(libspdm_context_t *spdm_con
 }
 #endif
 
+uint32_t libspdm_get_negotiated_signature_size(const libspdm_context_t *spdm_context,
+                                               bool is_signer_requester)
+{
+    if (is_signer_requester) {
+        if (spdm_context->connection_info.algorithm.req_hybrid_asym_alg != 0) {
+            return libspdm_get_hybrid_asym_signature_size(
+                spdm_context->connection_info.algorithm.req_hybrid_asym_alg);
+        }
+        if (spdm_context->connection_info.algorithm.req_pqc_asym_alg != 0) {
+            return libspdm_get_req_pqc_asym_signature_size(
+                spdm_context->connection_info.algorithm.req_pqc_asym_alg);
+        }
+        return libspdm_get_req_asym_signature_size(
+            spdm_context->connection_info.algorithm.req_base_asym_alg);
+    }
+
+    if (spdm_context->connection_info.algorithm.hybrid_asym_algo != 0) {
+        return libspdm_get_hybrid_asym_signature_size(
+            spdm_context->connection_info.algorithm.hybrid_asym_algo);
+    }
+    if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
+        return libspdm_get_pqc_asym_signature_size(
+            spdm_context->connection_info.algorithm.pqc_asym_algo);
+    }
+    return libspdm_get_asym_signature_size(
+        spdm_context->connection_info.algorithm.base_asym_algo);
+}
+
+bool libspdm_sign_negotiated_message(libspdm_context_t *spdm_context, bool is_signer_requester,
+                                     uint8_t slot_id, uint8_t op_code, bool is_data_hash,
+                                     const uint8_t *message, size_t message_size,
+                                     uint8_t *signature, size_t *signature_size)
+{
+    uint32_t hybrid_asym_algo;
+    uint32_t pqc_asym_algo;
+    uint32_t base_asym_algo;
+    uint8_t key_pair_id;
+    bool result;
+
+    if (is_signer_requester) {
+        hybrid_asym_algo = spdm_context->connection_info.algorithm.req_hybrid_asym_alg;
+        base_asym_algo = spdm_context->connection_info.algorithm.req_base_asym_alg;
+        pqc_asym_algo = spdm_context->connection_info.algorithm.req_pqc_asym_alg;
+    } else {
+        hybrid_asym_algo = spdm_context->connection_info.algorithm.hybrid_asym_algo;
+        base_asym_algo = spdm_context->connection_info.algorithm.base_asym_algo;
+        pqc_asym_algo = spdm_context->connection_info.algorithm.pqc_asym_algo;
+    }
+    key_pair_id = libspdm_slot_id_to_key_pair_id(spdm_context, slot_id, is_signer_requester);
+
+    /* The signature of a hybrid asymmetric algorithm is the PQC signature followed by the
+     * traditional signature. */
+    if (is_signer_requester) {
+#if LIBSPDM_ENABLE_CAPABILITY_MUT_AUTH_CAP
+#if LIBSPDM_HYBRID_SUPPORT
+        result = libspdm_requester_data_sign_hybrid(
+            spdm_context, spdm_context->connection_info.version, key_pair_id, op_code,
+            (uint16_t)base_asym_algo, pqc_asym_algo, hybrid_asym_algo,
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            is_data_hash, message, message_size, signature, signature_size);
+#else
+        result = libspdm_requester_data_sign(
+            spdm_context, spdm_context->connection_info.version, key_pair_id, op_code,
+            (uint16_t)base_asym_algo, pqc_asym_algo,
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            is_data_hash, message, message_size, signature, signature_size);
+#endif
+#else
+        result = false;
+#endif /* LIBSPDM_ENABLE_CAPABILITY_MUT_AUTH_CAP */
+    } else {
+#if LIBSPDM_HYBRID_SUPPORT
+        result = libspdm_responder_data_sign_hybrid(
+            spdm_context, spdm_context->connection_info.version, key_pair_id, op_code,
+            base_asym_algo, pqc_asym_algo, hybrid_asym_algo,
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            is_data_hash, message, message_size, signature, signature_size);
+#else
+        result = libspdm_responder_data_sign(
+            spdm_context, spdm_context->connection_info.version, key_pair_id, op_code,
+            base_asym_algo, pqc_asym_algo,
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            is_data_hash, message, message_size, signature, signature_size);
+#endif
+    }
+    return result;
+}
+
+/* Verify a signature of one traditional, PQC or hybrid algorithm of the role. For a hybrid
+ * signature, public_key is the hybrid asymmetric context of the PQC and the traditional public
+ * keys. */
+static bool libspdm_verify_with_algo(libspdm_context_t *spdm_context, bool is_verifier_requester,
+                                     uint8_t op_code,
+                                     uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+                                     uint32_t hybrid_asym_algo,
+                                     void *public_key,
+                                     const uint8_t *message, size_t message_size,
+                                     const uint8_t *signature, size_t signature_size)
+{
+#if LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT
+    if (is_verifier_requester) {
+        if (hybrid_asym_algo != 0) {
+            return libspdm_hybrid_asym_verify(
+                spdm_context->connection_info.version, op_code, hybrid_asym_algo,
+                spdm_context->connection_info.algorithm.base_hash_algo,
+                public_key, message, message_size, signature, signature_size);
+        }
+        if (pqc_asym_algo != 0) {
+            return libspdm_pqc_asym_verify(
+                spdm_context->connection_info.version, op_code, pqc_asym_algo,
+                spdm_context->connection_info.algorithm.base_hash_algo,
+                public_key, message, message_size, signature, signature_size);
+        }
+        return libspdm_asym_verify_ex(
+            spdm_context->connection_info.version, op_code, base_asym_algo,
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            public_key, message, message_size, signature, signature_size,
+            &spdm_context->spdm_10_11_verify_signature_endian);
+    }
+
+    if (hybrid_asym_algo != 0) {
+        return libspdm_req_hybrid_asym_verify(
+            spdm_context->connection_info.version, op_code, hybrid_asym_algo,
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            public_key, message, message_size, signature, signature_size);
+    }
+    if (pqc_asym_algo != 0) {
+        return libspdm_req_pqc_asym_verify(
+            spdm_context->connection_info.version, op_code, pqc_asym_algo,
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            public_key, message, message_size, signature, signature_size);
+    }
+    return libspdm_req_asym_verify_ex(
+        spdm_context->connection_info.version, op_code, (uint16_t)base_asym_algo,
+        spdm_context->connection_info.algorithm.base_hash_algo,
+        public_key, message, message_size, signature, signature_size,
+        &spdm_context->spdm_10_11_verify_signature_endian);
+#else
+    if (is_verifier_requester) {
+        if (hybrid_asym_algo != 0) {
+            return libspdm_hybrid_asym_verify_hash(
+                spdm_context->connection_info.version, op_code, hybrid_asym_algo,
+                spdm_context->connection_info.algorithm.base_hash_algo,
+                public_key, message, message_size, signature, signature_size);
+        }
+        if (pqc_asym_algo != 0) {
+            return libspdm_pqc_asym_verify_hash(
+                spdm_context->connection_info.version, op_code, pqc_asym_algo,
+                spdm_context->connection_info.algorithm.base_hash_algo,
+                public_key, message, message_size, signature, signature_size);
+        }
+        return libspdm_asym_verify_hash_ex(
+            spdm_context->connection_info.version, op_code, base_asym_algo,
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            public_key, message, message_size, signature, signature_size,
+            &spdm_context->spdm_10_11_verify_signature_endian);
+    }
+
+    if (hybrid_asym_algo != 0) {
+        return libspdm_req_hybrid_asym_verify_hash(
+            spdm_context->connection_info.version, op_code, hybrid_asym_algo,
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            public_key, message, message_size, signature, signature_size);
+    }
+    if (pqc_asym_algo != 0) {
+        return libspdm_req_pqc_asym_verify_hash(
+            spdm_context->connection_info.version, op_code, pqc_asym_algo,
+            spdm_context->connection_info.algorithm.base_hash_algo,
+            public_key, message, message_size, signature, signature_size);
+    }
+    return libspdm_req_asym_verify_hash_ex(
+        spdm_context->connection_info.version, op_code, (uint16_t)base_asym_algo,
+        spdm_context->connection_info.algorithm.base_hash_algo,
+        public_key, message, message_size, signature, signature_size,
+        &spdm_context->spdm_10_11_verify_signature_endian);
+#endif /* LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT */
+}
+
+bool libspdm_verify_negotiated_message(libspdm_context_t *spdm_context, bool is_verifier_requester,
+                                       uint8_t slot_id, uint8_t op_code,
+                                       const uint8_t *message, size_t message_size,
+                                       const uint8_t *signature, size_t signature_size)
+{
+    uint32_t hybrid_asym_algo;
+    uint32_t pqc_asym_algo;
+    uint32_t base_asym_algo;
+    void *public_key;
+    libspdm_hybrid_asym_context_t hybrid_context;
+    bool result;
+    bool provisioned;
+    const uint8_t *public_key_buffer;
+    size_t public_key_size;
+#if (LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT) && (LIBSPDM_CERT_PARSE_SUPPORT)
+    const uint8_t *cert_chain_data;
+    size_t cert_chain_data_size;
+    const uint8_t *cert_buffer;
+    size_t cert_buffer_size;
+#endif /* (LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT) && (LIBSPDM_CERT_PARSE_SUPPORT) */
+
+    if (is_verifier_requester) {
+        hybrid_asym_algo = spdm_context->connection_info.algorithm.hybrid_asym_algo;
+        base_asym_algo = spdm_context->connection_info.algorithm.base_asym_algo;
+        pqc_asym_algo = spdm_context->connection_info.algorithm.pqc_asym_algo;
+    } else {
+        hybrid_asym_algo = spdm_context->connection_info.algorithm.req_hybrid_asym_alg;
+        base_asym_algo = spdm_context->connection_info.algorithm.req_base_asym_alg;
+        pqc_asym_algo = spdm_context->connection_info.algorithm.req_pqc_asym_alg;
+    }
+
+    public_key = NULL;
+    libspdm_zero_mem(&hybrid_context, sizeof(hybrid_context));
+    provisioned = (slot_id == 0xFF) || (slot_id == 0xF);
+    if (!provisioned && (slot_id >= SPDM_MAX_SLOT_COUNT)) {
+        return false;
+    }
+
+    if (provisioned) {
+        /* The public key of the peer was provisioned. For a hybrid algorithm it is the PQC public
+         * key followed by the traditional public key. */
+        public_key_buffer = spdm_context->local_context.peer_public_key_provision;
+        public_key_size = spdm_context->local_context.peer_public_key_provision_size;
+
+        if (is_verifier_requester) {
+            if (hybrid_asym_algo != 0) {
+                result = libspdm_hybrid_asym_get_public_key_from_der(
+                    hybrid_asym_algo, public_key_buffer, public_key_size, &hybrid_context);
+                public_key = &hybrid_context;
+            } else if (pqc_asym_algo != 0) {
+                result = libspdm_pqc_asym_get_public_key_from_der(
+                    pqc_asym_algo, public_key_buffer, public_key_size, &public_key);
+            } else {
+                result = libspdm_asym_get_public_key_from_der(
+                    base_asym_algo, public_key_buffer, public_key_size, &public_key);
+            }
+        } else {
+            if (hybrid_asym_algo != 0) {
+                result = libspdm_req_hybrid_asym_get_public_key_from_der(
+                    hybrid_asym_algo, public_key_buffer, public_key_size, &hybrid_context);
+                public_key = &hybrid_context;
+            } else if (pqc_asym_algo != 0) {
+                result = libspdm_req_pqc_asym_get_public_key_from_der(
+                    pqc_asym_algo, public_key_buffer, public_key_size, &public_key);
+            } else {
+                result = libspdm_req_asym_get_public_key_from_der(
+                    (uint16_t)base_asym_algo, public_key_buffer, public_key_size, &public_key);
+            }
+        }
+        if (!result) {
+            return false;
+        }
+    } else {
+#if (LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT) && (LIBSPDM_CERT_PARSE_SUPPORT)
+        if (hybrid_asym_algo != 0) {
+            libspdm_get_peer_cert_chain_buffer(spdm_context, slot_id,
+                                               (const void **)&cert_chain_data,
+                                               &cert_chain_data_size);
+            if (!libspdm_get_hybrid_leaf_cert_public_key_from_cert_chain(
+                    libspdm_get_connection_version(spdm_context),
+                    spdm_context->connection_info.algorithm.base_hash_algo, hybrid_asym_algo,
+                    (uint8_t *)(size_t)cert_chain_data, cert_chain_data_size,
+                    &hybrid_context)) {
+                return false;
+            }
+            public_key = &hybrid_context;
+        } else {
+            libspdm_get_peer_cert_chain_data(
+                spdm_context, slot_id, (const void **)&cert_chain_data, &cert_chain_data_size);
+
+            /* Get leaf cert from cert chain*/
+            result = libspdm_x509_get_cert_from_cert_chain(
+                cert_chain_data, cert_chain_data_size, -1, &cert_buffer, &cert_buffer_size);
+            if (!result) {
+                return false;
+            }
+
+            if (is_verifier_requester) {
+                if (pqc_asym_algo != 0) {
+                    result = libspdm_pqc_asym_get_public_key_from_x509(
+                        pqc_asym_algo, cert_buffer, cert_buffer_size, &public_key);
+                } else {
+                    result = libspdm_asym_get_public_key_from_x509(
+                        base_asym_algo, cert_buffer, cert_buffer_size, &public_key);
+                }
+            } else {
+                if (pqc_asym_algo != 0) {
+                    result = libspdm_req_pqc_asym_get_public_key_from_x509(
+                        pqc_asym_algo, cert_buffer, cert_buffer_size, &public_key);
+                } else {
+                    result = libspdm_req_asym_get_public_key_from_x509(
+                        (uint16_t)base_asym_algo, cert_buffer, cert_buffer_size, &public_key);
+                }
+            }
+            if (!result) {
+                return false;
+            }
+        }
+#elif LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT
+        return false;
+#else
+        public_key = spdm_context->connection_info.peer_used_cert_chain[slot_id].leaf_cert_public_key;
+        if (public_key == NULL) {
+            /* No certificate chain has been recorded for the slot. */
+            return false;
+        }
+#endif
+    }
+
+    result = libspdm_verify_with_algo(spdm_context, is_verifier_requester, op_code,
+                                      base_asym_algo, pqc_asym_algo, hybrid_asym_algo,
+                                      public_key, message, message_size,
+                                      signature, signature_size);
+
+    /* The public key is retrieved for each verification, unless it is the recorded one. */
+#if !(LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT)
+    if (provisioned)
+#endif
+    {
+        if (is_verifier_requester) {
+            if (hybrid_asym_algo != 0) {
+                libspdm_hybrid_asym_free(hybrid_asym_algo, public_key);
+            } else if (pqc_asym_algo != 0) {
+                libspdm_pqc_asym_free(pqc_asym_algo, public_key);
+            } else {
+                libspdm_asym_free(base_asym_algo, public_key);
+            }
+        } else {
+            if (hybrid_asym_algo != 0) {
+                libspdm_req_hybrid_asym_free(hybrid_asym_algo, public_key);
+            } else if (pqc_asym_algo != 0) {
+                libspdm_req_pqc_asym_free(pqc_asym_algo, public_key);
+            } else {
+                libspdm_req_asym_free((uint16_t)base_asym_algo, public_key);
+            }
+        }
+    }
+    return result;
+}
+
 bool libspdm_generate_challenge_auth_signature(libspdm_context_t *spdm_context,
                                                bool is_requester,
                                                uint8_t slot_id,
