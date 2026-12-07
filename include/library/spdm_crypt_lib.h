@@ -1186,6 +1186,23 @@ bool libspdm_get_hybrid_asym_component_algo(uint32_t hybrid_asym_algo,
                                             uint32_t *pqc_asym_algo, uint32_t *base_asym_algo);
 
 /**
+ * This function splits the CSR data of a CSR response, which is one CSR, or two CSRs if a hybrid
+ * asymmetric signing algorithm is negotiated, by the length of the first DER-encoded CSR.
+ *
+ * @param  csr              The CSR data.
+ * @param  csr_size         Size in bytes of the CSR data.
+ * @param  first_csr_size   Size in bytes of the first CSR. The first CSR is at the start of the CSR
+ *                          data.
+ * @param  second_csr_size  Size in bytes of the second CSR, or 0 if there is only one CSR. The
+ *                          second CSR follows the first CSR.
+ *
+ * @retval true   The CSR data is one CSR, or two CSRs.
+ * @retval false  The CSR data is neither.
+ **/
+bool libspdm_split_csr(const void *csr, size_t csr_size,
+                       size_t *first_csr_size, size_t *second_csr_size);
+
+/**
  * This function splits a buffer of two certificate chains, each including spdm_cert_chain_t
  * header, using the length field of the header of each chain.
  *

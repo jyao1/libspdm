@@ -375,7 +375,8 @@ static void rsp_csr_case1(void **state)
 
     /*check the resulting CSR shall be for a Device Certificate*/
     result = libspdm_check_csr_basic_constraints((uint8_t *)(spdm_response + 1),
-                                                 spdm_response->csr_length, is_device_cert_model);
+                                                 (uint16_t)spdm_response->csr_length,
+                                                 is_device_cert_model);
     assert_true(result);
 
     /*check that returned CSR contains default subject*/
@@ -1157,7 +1158,8 @@ static void rsp_csr_case11(void **state)
 
     /*check the resulting CSR shall be for a Device Certificate CA.*/
     result = libspdm_check_csr_basic_constraints((uint8_t *)(spdm_response + 1),
-                                                 spdm_response->csr_length, is_device_cert_model);
+                                                 (uint16_t)spdm_response->csr_length,
+                                                 is_device_cert_model);
     assert_true(result);
 
     free(m_libspdm_get_csr_request);

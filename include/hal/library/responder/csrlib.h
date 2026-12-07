@@ -92,6 +92,38 @@ extern bool libspdm_gen_csr(
     uint8_t *req_csr_tracking_tag,
     uint8_t req_key_pair_id,
     bool overwrite, bool *is_busy, bool *unexpected_request);
+
+/**
+ * Generate a CSR for a traditional, a PQC or a hybrid asymmetric algorithm.
+ *
+ * libspdm calls this function instead of libspdm_gen_csr, if a hybrid asymmetric algorithm is
+ * negotiated in SPDM 1.5. The parameters are those of libspdm_gen_csr, and the hybrid asymmetric
+ * algorithm. Only one of base_asym_algo, pqc_asym_algo and hybrid_asym_algo is not 0.
+ *
+ * The CSR of a hybrid asymmetric algorithm is the CSR of its PQC component followed by the CSR of
+ * its traditional component, which are two DER-encoded CSRs, or it is one CSR. libspdm_split_csr
+ * splits them.
+ *
+ * @param[in]      hybrid_asym_algo       Indicates the hybrid signing algorithm, which is a
+ *                                        SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_* value.
+ *
+ * @retval  true   CSR generated successfully.
+ * @retval  false  Failed to generate CSR.
+ **/
+extern bool libspdm_gen_csr_hybrid(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint32_t base_hash_algo, uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+    uint32_t hybrid_asym_algo,
+    bool *need_reset,
+    const void *request, size_t request_size,
+    uint8_t *requester_info, size_t requester_info_length,
+    uint8_t *opaque_data, uint16_t opaque_data_length,
+    size_t *csr_len, uint8_t *csr_pointer,
+    uint8_t req_cert_model,
+    uint8_t *req_csr_tracking_tag,
+    uint8_t req_key_pair_id,
+    bool overwrite, bool *is_busy, bool *unexpected_request);
 #endif /* LIBSPDM_ENABLE_CAPABILITY_CSR_CAP */
 
 #endif /* RESPONDER_CSRLIB_H */

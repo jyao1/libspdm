@@ -61,6 +61,58 @@ bool libspdm_get_hybrid_asym_component_algo(uint32_t hybrid_asym_algo,
     return false;
 }
 
+/**
+ * Get the size of a DER-encoded ASN.1 SEQUENCE, including its tag and length.
+ **/
+static bool libspdm_get_der_sequence_size(const uint8_t *buffer, size_t buffer_size, size_t *size)
+{
+    size_t length_size;
+    size_t length;
+    size_t index;
+
+    if ((buffer_size < 2) || (buffer[0] != 0x30)) {
+        return false;
+    }
+
+    if ((buffer[1] & 0x80) == 0) {
+        *size = 2 + (size_t)buffer[1];
+        return *size <= buffer_size;
+    }
+
+    length_size = buffer[1] & 0x7F;
+    if ((length_size == 0) || (length_size > 3) || (buffer_size < 2 + length_size)) {
+        return false;
+    }
+    length = 0;
+    for (index = 0; index < length_size; index++) {
+        length = (length << 8) | buffer[2 + index];
+    }
+    if (length > buffer_size - 2 - length_size) {
+        return false;
+    }
+    *size = 2 + length_size + length;
+    return true;
+}
+
+bool libspdm_split_csr(const void *csr, size_t csr_size,
+                       size_t *first_csr_size, size_t *second_csr_size)
+{
+    if (!libspdm_get_der_sequence_size(csr, csr_size, first_csr_size)) {
+        return false;
+    }
+    if (*first_csr_size == csr_size) {
+        *second_csr_size = 0;
+        return true;
+    }
+
+    /* The second CSR is at the offset that the length of the first CSR gives. */
+    if (!libspdm_get_der_sequence_size((const uint8_t *)csr + *first_csr_size,
+                                       csr_size - *first_csr_size, second_csr_size)) {
+        return false;
+    }
+    return *first_csr_size + *second_csr_size == csr_size;
+}
+
 bool libspdm_split_dual_cert_chain_buffer(uint8_t spdm_version, uint32_t base_hash_algo,
                                           const void *cert_chain_buffer,
                                           size_t cert_chain_buffer_size,

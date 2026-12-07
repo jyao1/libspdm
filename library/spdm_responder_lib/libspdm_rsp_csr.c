@@ -230,6 +230,22 @@ libspdm_return_t libspdm_get_response_csr(libspdm_context_t *spdm_context,
         req_csr_tracking_tag = NULL;
     }
 
+#if (LIBSPDM_HYBRID_MLDSA_ECDSA_SUPPORT) || (LIBSPDM_HYBRID_MLDSA_EDDSA_SUPPORT) || \
+    (LIBSPDM_HYBRID_MLDSA_RSA_PSS_SUPPORT)
+    result = libspdm_gen_csr_hybrid(
+        spdm_context,
+        session_id,
+        spdm_context->connection_info.algorithm.base_hash_algo,
+        spdm_context->connection_info.algorithm.base_asym_algo,
+        spdm_context->connection_info.algorithm.pqc_asym_algo,
+        spdm_context->connection_info.algorithm.hybrid_asym_algo,
+        &need_reset, request, request_size,
+        requester_info, requester_info_length,
+        opaque_data, opaque_data_length,
+        &csr_len, csr_p, req_cert_model,
+        req_csr_tracking_tag, key_pair_id, overwrite,
+        &is_busy, &unexpected_request);
+#else
     result = libspdm_gen_csr(
         spdm_context,
         session_id,
@@ -242,6 +258,7 @@ libspdm_return_t libspdm_get_response_csr(libspdm_context_t *spdm_context,
         &csr_len, csr_p, req_cert_model,
         req_csr_tracking_tag, key_pair_id, overwrite,
         &is_busy, &unexpected_request);
+#endif
 
     LIBSPDM_ASSERT(!(is_busy && unexpected_request));
     LIBSPDM_ASSERT(!(is_busy || unexpected_request) || !result);
@@ -279,8 +296,11 @@ libspdm_return_t libspdm_get_response_csr(libspdm_context_t *spdm_context,
         spdm_response->header.request_response_code = SPDM_CSR;
         spdm_response->header.param1 = 0;
         spdm_response->header.param2 = 0;
-        spdm_response->csr_length = (uint16_t)csr_len;
-        spdm_response->reserved = 0;
+        if (spdm_response->header.spdm_version >= SPDM_MESSAGE_VERSION_15) {
+            spdm_response->csr_length = (uint32_t)csr_len;
+        } else {
+            spdm_response->csr_length = (uint16_t)csr_len;
+        }
     }
 
     return LIBSPDM_STATUS_SUCCESS;

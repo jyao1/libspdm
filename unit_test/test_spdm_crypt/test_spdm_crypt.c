@@ -2800,6 +2800,42 @@ static void libspdm_test_crypt_dual_cert_chain(void **state)
 #endif
 }
 
+static void libspdm_test_crypt_split_csr(void **state)
+{
+    /* A SEQUENCE of a short length and a SEQUENCE of a long length. */
+    const uint8_t short_csr[] = {0x30, 0x03, 0x02, 0x01, 0x05};
+    const uint8_t long_csr[] = {0x30, 0x81, 0x02, 0x02, 0x00};
+    uint8_t dual[sizeof(short_csr) + sizeof(long_csr)];
+    uint8_t padded[sizeof(dual) + 1];
+    size_t first_csr_size;
+    size_t second_csr_size;
+
+    libspdm_copy_mem(dual, sizeof(dual), short_csr, sizeof(short_csr));
+    libspdm_copy_mem(dual + sizeof(short_csr), sizeof(dual) - sizeof(short_csr),
+                     long_csr, sizeof(long_csr));
+    libspdm_zero_mem(padded, sizeof(padded));
+    libspdm_copy_mem(padded, sizeof(padded), dual, sizeof(dual));
+
+    /* One CSR. */
+    assert_true(libspdm_split_csr(short_csr, sizeof(short_csr), &first_csr_size,
+                                  &second_csr_size));
+    assert_int_equal(first_csr_size, sizeof(short_csr));
+    assert_int_equal(second_csr_size, 0);
+
+    /* Two CSRs. The second is at the offset that the length of the first gives. */
+    assert_true(libspdm_split_csr(dual, sizeof(dual), &first_csr_size, &second_csr_size));
+    assert_int_equal(first_csr_size, sizeof(short_csr));
+    assert_int_equal(second_csr_size, sizeof(long_csr));
+
+    /* Not a CSR, a truncated CSR, and a trailing byte after two CSRs. */
+    assert_false(libspdm_split_csr(short_csr, 0, &first_csr_size, &second_csr_size));
+    assert_false(libspdm_split_csr(short_csr, sizeof(short_csr) - 1, &first_csr_size,
+                                   &second_csr_size));
+    assert_false(libspdm_split_csr(dual + 1, sizeof(dual) - 1, &first_csr_size,
+                                   &second_csr_size));
+    assert_false(libspdm_split_csr(padded, sizeof(padded), &first_csr_size, &second_csr_size));
+}
+
 static void libspdm_test_crypt_hybrid_leaf_cert_public_key(void **state)
 {
 #if (LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
@@ -3177,6 +3213,7 @@ static int libspdm_crypt_lib_test_main(void)
         cmocka_unit_test(libspdm_test_crypt_responder_certificate_eku),
         cmocka_unit_test(libspdm_test_crypt_pqc_certificate_eku),
         cmocka_unit_test(libspdm_test_crypt_dual_cert_chain),
+        cmocka_unit_test(libspdm_test_crypt_split_csr),
         cmocka_unit_test(libspdm_test_crypt_hybrid_leaf_cert_public_key),
         cmocka_unit_test(libspdm_test_crypt_is_root_certificate),
         cmocka_unit_test(libspdm_test_crypt_spdm_get_dmtf_subject_alt_name_buffer_size),

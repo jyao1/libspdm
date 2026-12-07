@@ -105,7 +105,7 @@ bool libspdm_read_cached_csr(uint8_t **csr_pointer, size_t *csr_len)
 }
 
 bool libspdm_gen_csr_without_reset(uint32_t base_hash_algo, uint32_t base_asym_algo,
-                                   uint32_t pqc_asym_algo,
+                                   uint32_t pqc_asym_algo, uint32_t hybrid_asym_algo,
                                    uint8_t *requester_info, size_t requester_info_length,
                                    uint8_t *opaque_data, uint16_t opaque_data_length,
                                    size_t *csr_len, uint8_t *csr_pointer,
@@ -120,6 +120,36 @@ bool libspdm_gen_csr_without_reset(uint32_t base_hash_algo, uint32_t base_asym_a
     size_t csr_buffer_size;
 
     csr_buffer_size = *csr_len;
+
+    if (hybrid_asym_algo != 0) {
+        /* A hybrid algorithm has two CSRs, the PQC one followed by the traditional one. */
+        size_t pqc_csr_len;
+        size_t base_csr_len;
+        uint32_t pqc_component_algo;
+        uint32_t base_component_algo;
+
+        if (!libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &pqc_component_algo,
+                                                    &base_component_algo)) {
+            return false;
+        }
+
+        pqc_csr_len = csr_buffer_size;
+        result = libspdm_gen_csr_without_reset(base_hash_algo, 0, pqc_component_algo, 0,
+                                               requester_info, requester_info_length,
+                                               opaque_data, opaque_data_length,
+                                               &pqc_csr_len, csr_pointer, is_device_cert_model);
+        if (!result) {
+            return false;
+        }
+        base_csr_len = csr_buffer_size - pqc_csr_len;
+        result = libspdm_gen_csr_without_reset(base_hash_algo, base_component_algo, 0, 0,
+                                               requester_info, requester_info_length,
+                                               opaque_data, opaque_data_length,
+                                               &base_csr_len, csr_pointer + pqc_csr_len,
+                                               is_device_cert_model);
+        *csr_len = pqc_csr_len + base_csr_len;
+        return result;
+    }
 
 #if !LIBSPDM_PRIVATE_KEY_MODE_RAW_KEY_ONLY
     if (g_private_key_mode) {
@@ -266,10 +296,11 @@ bool libspdm_gen_csr_without_reset(uint32_t base_hash_algo, uint32_t base_asym_a
 #endif /* LIBSPDM_CERT_PARSE_SUPPORT */
 }
 
-bool libspdm_gen_csr(
+bool libspdm_gen_csr_hybrid(
     void *spdm_context,
     const uint32_t *session_id,
     uint32_t base_hash_algo, uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+    uint32_t hybrid_asym_algo,
     bool *need_reset,
     const void *request, size_t request_size,
     uint8_t *requester_info, size_t requester_info_length,
@@ -348,6 +379,7 @@ bool libspdm_gen_csr(
             }
         } else {
             result = libspdm_gen_csr_without_reset(base_hash_algo, base_asym_algo, 0,
+                                                   hybrid_asym_algo,
                                                    requester_info, requester_info_length,
                                                    opaque_data, opaque_data_length,
                                                    csr_len, csr_pointer, is_device_cert_model);
@@ -461,11 +493,34 @@ bool libspdm_gen_csr(
         }
     } else {
         result = libspdm_gen_csr_without_reset(base_hash_algo, base_asym_algo, pqc_asym_algo,
+                                               hybrid_asym_algo,
                                                requester_info, requester_info_length,
                                                opaque_data, opaque_data_length,
                                                csr_len, csr_pointer, is_device_cert_model);
         return result;
     }
+}
+
+bool libspdm_gen_csr(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint32_t base_hash_algo, uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+    bool *need_reset,
+    const void *request, size_t request_size,
+    uint8_t *requester_info, size_t requester_info_length,
+    uint8_t *opaque_data, uint16_t opaque_data_length,
+    size_t *csr_len, uint8_t *csr_pointer,
+    uint8_t req_cert_model,
+    uint8_t *req_csr_tracking_tag,
+    uint8_t req_key_pair_id,
+    bool overwrite,
+    bool *is_busy, bool *unexpected_request)
+{
+    return libspdm_gen_csr_hybrid(
+        spdm_context, session_id, base_hash_algo, base_asym_algo, pqc_asym_algo, 0,
+        need_reset, request, request_size, requester_info, requester_info_length,
+        opaque_data, opaque_data_length, csr_len, csr_pointer, req_cert_model,
+        req_csr_tracking_tag, req_key_pair_id, overwrite, is_busy, unexpected_request);
 }
 
 #endif /* LIBSPDM_ENABLE_CAPABILITY_CSR_CAP */
