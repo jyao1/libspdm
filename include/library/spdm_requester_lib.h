@@ -182,6 +182,41 @@ libspdm_return_t libspdm_get_certificate_ex(void *spdm_context,
                                             const void **trust_anchor,
                                             size_t *trust_anchor_size);
 /**
+ * This function is the same as libspdm_get_certificate_ex, and it also returns the trust anchor of
+ * the second certificate chain of a hybrid asymmetric algorithm of SPDM 1.5.
+ *
+ * @param  spdm_context           A pointer to the SPDM context.
+ * @param  session_id             Indicates if it is a secured message protected via SPDM session.
+ *                                If session_id is NULL, it is a normal message.
+ * @param  slot_id                The number of slot for the certificate chain.
+ * @param  length                 The length of the certificate chain block to retrieve.
+ *                                If length is 0, the default maximum block size will be used.
+ * @param  cert_chain_size        On input, indicates the size in bytes of the destination buffer.
+ *                                On output, indicates the size in bytes of the certificate chain.
+ * @param  cert_chain             A pointer to a destination buffer to store the certificate chain.
+ * @param  trust_anchor           A buffer to hold the trust_anchor which is used to validate the
+ *                                peer certificate, if not NULL. For a hybrid asymmetric algorithm,
+ *                                it is the one of the first (PQC) certificate chain.
+ * @param  trust_anchor_size      A buffer to hold the trust_anchor_size, if not NULL.
+ * @param  trust_anchor_2nd       A buffer to hold the trust_anchor of the second (traditional)
+ *                                certificate chain, if a hybrid asymmetric algorithm is negotiated
+ *                                in SPDM 1.5. It is NULL if there is only one certificate chain, or
+ *                                if a function registered with
+ *                                libspdm_register_verify_spdm_cert_chain_func verifies the chain.
+ *                                If NULL, it is not stored.
+ * @param  trust_anchor_2nd_size  A buffer to hold the size of trust_anchor_2nd, if not NULL.
+ **/
+libspdm_return_t libspdm_get_certificate_ex_hybrid(void *spdm_context,
+                                                   const uint32_t *session_id,
+                                                   uint8_t slot_id,
+                                                   uint32_t length,
+                                                   size_t *cert_chain_size,
+                                                   void *cert_chain,
+                                                   const void **trust_anchor,
+                                                   size_t *trust_anchor_size,
+                                                   const void **trust_anchor_2nd,
+                                                   size_t *trust_anchor_2nd_size);
+/**
  * This function sends GET_CERTIFICATE to get the storage size of the certificate chain slot from the device.
  *
  * @param  spdm_context        A pointer to the SPDM context.

@@ -170,6 +170,24 @@ bool libspdm_read_pqc_requester_root_public_certificate(uint32_t base_hash_algo,
 bool libspdm_read_responder_pqc_certificate(uint32_t base_asym_algo,
                                             void **data, size_t *size);
 
+/* read pub cert and pub key hybrid. A hybrid algorithm has two certificate chains, or two public
+ * keys, the PQC one followed by the traditional one. The functions return both in one buffer. The
+ * caller frees it. */
+
+bool libspdm_read_hybrid_responder_public_certificate_chain_per_slot(
+    uint8_t slot_id, uint32_t base_hash_algo, uint32_t hybrid_asym_algo,
+    void **data, size_t *size);
+
+bool libspdm_read_hybrid_requester_public_certificate_chain_per_slot(
+    uint8_t slot_id, uint32_t base_hash_algo, uint32_t req_hybrid_asym_alg,
+    void **data, size_t *size);
+
+bool libspdm_read_hybrid_responder_public_key(
+    uint32_t hybrid_asym_algo, void **data, size_t *size);
+
+bool libspdm_read_hybrid_requester_public_key(
+    uint32_t req_hybrid_asym_alg, void **data, size_t *size);
+
 /* read special cert */
 
 bool libspdm_read_responder_public_certificate_chain_by_size(

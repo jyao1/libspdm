@@ -26,6 +26,7 @@ target_sources(spdm_device_secret_lib_sample
         read_priv_key_raw_data_pqc.c
         read_pub_cert.c
         read_pub_cert_pqc.c
+        read_pub_hybrid.c
         read_pub_key_der.c
         read_pub_key_der_pqc.c
         read_special_cert.c
