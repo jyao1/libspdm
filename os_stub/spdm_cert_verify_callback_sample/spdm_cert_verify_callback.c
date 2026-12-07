@@ -228,7 +228,7 @@ bool libspdm_verify_spdm_cert_chain_with_dice(void *spdm_context, uint8_t slot_i
     /*verify peer cert chain authority*/
     result = libspdm_verify_peer_cert_chain_buffer_authority(spdm_context, cert_chain,
                                                              cert_chain_size, trust_anchor,
-                                                             trust_anchor_size);
+                                                             trust_anchor_size, NULL, NULL);
     if (!result) {
         return false;
     }
