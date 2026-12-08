@@ -117,7 +117,6 @@ bool libspdm_verify_key_exchange_rsp_signature(
     const void *sign_data, size_t sign_data_size)
 {
     bool result;
-    void *context;
     uint8_t slot_id;
 #if LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT
     const uint8_t *cert_chain_buffer;
@@ -125,12 +124,6 @@ bool libspdm_verify_key_exchange_rsp_signature(
     uint8_t *th_curr_data;
     size_t th_curr_data_size;
     libspdm_th_managed_buffer_t th_curr;
-#if LIBSPDM_CERT_PARSE_SUPPORT
-    const uint8_t *cert_chain_data;
-    size_t cert_chain_data_size;
-    const uint8_t *cert_buffer;
-    size_t cert_buffer_size;
-#endif /* LIBSPDM_CERT_PARSE_SUPPORT */
 #endif
 #if !(LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT) || (LIBSPDM_DEBUG_PRINT_ENABLE)
     size_t hash_size;
@@ -186,93 +179,14 @@ bool libspdm_verify_key_exchange_rsp_signature(
     LIBSPDM_INTERNAL_DUMP_DATA(sign_data, sign_data_size);
     LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO, "\n"));
 
-    if (slot_id == 0xFF) {
-        if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
-            result = libspdm_pqc_asym_get_public_key_from_der(
-                spdm_context->connection_info.algorithm.pqc_asym_algo,
-                spdm_context->local_context.peer_public_key_provision,
-                spdm_context->local_context.peer_public_key_provision_size,
-                &context);
-        } else {
-            result = libspdm_asym_get_public_key_from_der(
-                spdm_context->connection_info.algorithm.base_asym_algo,
-                spdm_context->local_context.peer_public_key_provision,
-                spdm_context->local_context.peer_public_key_provision_size,
-                &context);
-        }
-        if (!result) {
-            return false;
-        }
-    } else {
-#if (LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT) && (LIBSPDM_CERT_PARSE_SUPPORT)
-        /* Get leaf cert from cert chain*/
-        libspdm_get_peer_cert_chain_data(
-            spdm_context, slot_id, (const void **)&cert_chain_data, &cert_chain_data_size);
-
-        result = libspdm_x509_get_cert_from_cert_chain(
-            cert_chain_data, cert_chain_data_size, -1, &cert_buffer, &cert_buffer_size);
-        if (!result) {
-            return false;
-        }
-
-        if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
-            result = libspdm_pqc_asym_get_public_key_from_x509(
-                spdm_context->connection_info.algorithm.pqc_asym_algo,
-                cert_buffer, cert_buffer_size, &context);
-        } else {
-            result = libspdm_asym_get_public_key_from_x509(
-                spdm_context->connection_info.algorithm.base_asym_algo,
-                cert_buffer, cert_buffer_size, &context);
-        }
-        if (!result) {
-            return false;
-        }
-#elif LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT
-        return false;
-#else
-        context = spdm_context->connection_info.peer_used_cert_chain[slot_id].leaf_cert_public_key;
-        LIBSPDM_ASSERT(context != NULL);
-#endif
-    }
-
 #if LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT
-    if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
-        result = libspdm_pqc_asym_verify(
-            spdm_context->connection_info.version, SPDM_KEY_EXCHANGE_RSP,
-            spdm_context->connection_info.algorithm.pqc_asym_algo,
-            spdm_context->connection_info.algorithm.base_hash_algo,
-            context, th_curr_data, th_curr_data_size, sign_data, sign_data_size);
-        libspdm_pqc_asym_free(spdm_context->connection_info.algorithm.pqc_asym_algo, context);
-    } else {
-        result = libspdm_asym_verify_ex(
-            spdm_context->connection_info.version, SPDM_KEY_EXCHANGE_RSP,
-            spdm_context->connection_info.algorithm.base_asym_algo,
-            spdm_context->connection_info.algorithm.base_hash_algo,
-            context, th_curr_data, th_curr_data_size, sign_data, sign_data_size,
-            &spdm_context->spdm_10_11_verify_signature_endian);
-        libspdm_asym_free(spdm_context->connection_info.algorithm.base_asym_algo, context);
-    }
+    result = libspdm_verify_negotiated_message(
+        spdm_context, true, slot_id, SPDM_KEY_EXCHANGE_RSP,
+        th_curr_data, th_curr_data_size, sign_data, sign_data_size);
 #else
-    if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
-        result = libspdm_pqc_asym_verify_hash(
-            spdm_context->connection_info.version, SPDM_KEY_EXCHANGE_RSP,
-            spdm_context->connection_info.algorithm.pqc_asym_algo,
-            spdm_context->connection_info.algorithm.base_hash_algo,
-            context, hash_data, hash_size, sign_data, sign_data_size);
-        if (slot_id == 0xFF) {
-            libspdm_pqc_asym_free(spdm_context->connection_info.algorithm.pqc_asym_algo, context);
-        }
-    } else {
-        result = libspdm_asym_verify_hash_ex(
-            spdm_context->connection_info.version, SPDM_KEY_EXCHANGE_RSP,
-            spdm_context->connection_info.algorithm.base_asym_algo,
-            spdm_context->connection_info.algorithm.base_hash_algo,
-            context, hash_data, hash_size, sign_data, sign_data_size,
-            &spdm_context->spdm_10_11_verify_signature_endian);
-        if (slot_id == 0xFF) {
-            libspdm_asym_free(spdm_context->connection_info.algorithm.base_asym_algo, context);
-        }
-    }
+    result = libspdm_verify_negotiated_message(
+        spdm_context, true, slot_id, SPDM_KEY_EXCHANGE_RSP,
+        hash_data, hash_size, sign_data, sign_data_size);
 #endif
     if (!result) {
         LIBSPDM_DEBUG((LIBSPDM_DEBUG_ERROR, "!!! verify_key_exchange_signature - FAIL !!!\n"));
@@ -314,9 +228,6 @@ static libspdm_return_t libspdm_try_send_receive_key_exchange(
     size_t spdm_request_size;
     libspdm_key_exchange_response_max_t *spdm_response;
     size_t spdm_response_size;
-    size_t dhe_key_size;
-    size_t kem_encap_key_size;
-    size_t kem_cipher_text_size;
     size_t req_key_exchange_size;
     size_t rsp_key_exchange_size;
     uint32_t measurement_summary_hash_size;
@@ -327,8 +238,7 @@ static libspdm_return_t libspdm_try_send_receive_key_exchange(
     uint16_t opaque_length;
     uint8_t *signature;
     uint8_t *verify_data;
-    void *dhe_context;
-    void *kem_context;
+    libspdm_secured_message_key_exchange_context_t kem_context;
     uint16_t req_session_id;
     uint16_t rsp_session_id;
     libspdm_session_info_t *session_info;
@@ -438,63 +348,37 @@ static libspdm_return_t libspdm_try_send_receive_key_exchange(
     spdm_request->reserved = 0;
 
     ptr = spdm_request->exchange_data;
-    dhe_context = NULL;
-    kem_context = NULL;
-    if (spdm_context->connection_info.algorithm.kem_alg != 0) {
-        kem_encap_key_size = libspdm_get_kem_encap_key_size(
-            spdm_context->connection_info.algorithm.kem_alg);
-        kem_cipher_text_size = libspdm_get_kem_cipher_text_size(
-            spdm_context->connection_info.algorithm.kem_alg);
-        kem_context = libspdm_secured_message_kem_new(
-            spdm_context->connection_info.version,
-            spdm_context->connection_info.algorithm.kem_alg, true);
-        if (kem_context == NULL) {
-            libspdm_release_sender_buffer (spdm_context);
-            return LIBSPDM_STATUS_CRYPTO_ERROR;
-        }
-
-        LIBSPDM_ASSERT (spdm_request_size >= sizeof(spdm_key_exchange_request_t) + kem_encap_key_size);
-        result = libspdm_secured_message_kem_generate_key(
-            spdm_context->connection_info.algorithm.kem_alg,
-            kem_context, ptr, &kem_encap_key_size);
-        if (!result) {
-            libspdm_secured_message_kem_free(
-                spdm_context->connection_info.algorithm.kem_alg, kem_context);
-            libspdm_release_sender_buffer (spdm_context);
-            return LIBSPDM_STATUS_CRYPTO_ERROR;
-        }
-        LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO, "RequesterKey (0x%zx):\n", kem_encap_key_size));
-        LIBSPDM_INTERNAL_DUMP_HEX(ptr, kem_encap_key_size);
-        ptr += kem_encap_key_size;
-        req_key_exchange_size = kem_encap_key_size;
-        rsp_key_exchange_size = kem_cipher_text_size;
-    } else {
-        dhe_key_size = libspdm_get_dhe_pub_key_size(
-            spdm_context->connection_info.algorithm.dhe_named_group);
-        dhe_context = libspdm_secured_message_dhe_new(
-            spdm_context->connection_info.version,
-            spdm_context->connection_info.algorithm.dhe_named_group, true);
-        if (dhe_context == NULL) {
-            libspdm_release_sender_buffer (spdm_context);
-            return LIBSPDM_STATUS_CRYPTO_ERROR;
-        }
-
-        LIBSPDM_ASSERT (spdm_request_size >= sizeof(spdm_key_exchange_request_t) + dhe_key_size);
-        result = libspdm_secured_message_dhe_generate_key(
+    /* The key exchange is DHE, KEM or hybrid KEM. The functions handle the difference. */
+    req_key_exchange_size = libspdm_secured_message_key_exchange_get_encap_key_size(
+        spdm_context->connection_info.algorithm.dhe_named_group,
+        spdm_context->connection_info.algorithm.kem_alg,
+        spdm_context->connection_info.algorithm.hybrid_kem_alg);
+    rsp_key_exchange_size = libspdm_secured_message_key_exchange_get_cipher_text_size(
+        spdm_context->connection_info.algorithm.dhe_named_group,
+        spdm_context->connection_info.algorithm.kem_alg,
+        spdm_context->connection_info.algorithm.hybrid_kem_alg);
+    if ((req_key_exchange_size == 0) || (rsp_key_exchange_size == 0) ||
+        !libspdm_secured_message_key_exchange_new(
+            &kem_context, spdm_context->connection_info.version,
             spdm_context->connection_info.algorithm.dhe_named_group,
-            dhe_context, ptr, &dhe_key_size);
-        if (!result) {
-            libspdm_secured_message_dhe_free(
-                spdm_context->connection_info.algorithm.dhe_named_group, dhe_context);
-            libspdm_release_sender_buffer (spdm_context);
-            return LIBSPDM_STATUS_CRYPTO_ERROR;
-        }
-        LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO, "RequesterKey (0x%zx):\n", dhe_key_size));
-        LIBSPDM_INTERNAL_DUMP_HEX(ptr, dhe_key_size);
-        ptr += dhe_key_size;
-        req_key_exchange_size = dhe_key_size;
-        rsp_key_exchange_size = dhe_key_size;
+            spdm_context->connection_info.algorithm.kem_alg,
+            spdm_context->connection_info.algorithm.hybrid_kem_alg, true)) {
+        libspdm_release_sender_buffer (spdm_context);
+        return LIBSPDM_STATUS_CRYPTO_ERROR;
     }
+
+    LIBSPDM_ASSERT (spdm_request_size >=
+                    sizeof(spdm_key_exchange_request_t) + req_key_exchange_size);
+    result = libspdm_secured_message_key_exchange_generate_key(&kem_context, ptr,
+                                                               &req_key_exchange_size);
+    if (!result) {
+        libspdm_secured_message_key_exchange_free(&kem_context);
+        libspdm_release_sender_buffer (spdm_context);
+        return LIBSPDM_STATUS_CRYPTO_ERROR;
+    }
+    LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO, "RequesterKey (0x%zx):\n", req_key_exchange_size));
+    LIBSPDM_INTERNAL_DUMP_HEX(ptr, req_key_exchange_size);
+    ptr += req_key_exchange_size;
 
     if (requester_opaque_data != NULL) {
         LIBSPDM_ASSERT(requester_opaque_data_size <= SPDM_MAX_OPAQUE_DATA_SIZE);
@@ -675,13 +559,7 @@ static libspdm_return_t libspdm_try_send_receive_key_exchange(
         }
     }
 
-    if (spdm_context->connection_info.algorithm.pqc_asym_algo != 0) {
-        signature_size = libspdm_get_pqc_asym_signature_size(
-            spdm_context->connection_info.algorithm.pqc_asym_algo);
-    } else {
-        signature_size = libspdm_get_asym_signature_size(
-            spdm_context->connection_info.algorithm.base_asym_algo);
-    }
+    signature_size = libspdm_get_negotiated_signature_size(spdm_context, false);
     measurement_summary_hash_size = libspdm_get_measurement_summary_hash_size(
         spdm_context, true, measurement_hash_type);
     hmac_size = libspdm_get_hash_size(spdm_context->connection_info.algorithm.base_hash_algo);
@@ -825,23 +703,10 @@ static libspdm_return_t libspdm_try_send_receive_key_exchange(
         goto receive_done;
     }
 
-    if (spdm_context->connection_info.algorithm.kem_alg != 0) {
-        result = libspdm_secured_message_kem_decapsulate(
-            spdm_context->connection_info.algorithm.kem_alg,
-            kem_context, spdm_response->exchange_data, kem_cipher_text_size,
-            session_info->secured_message_context);
-        libspdm_secured_message_kem_free(
-            spdm_context->connection_info.algorithm.kem_alg, kem_context);
-        kem_context = NULL;
-    } else {
-        result = libspdm_secured_message_dhe_compute_key(
-            spdm_context->connection_info.algorithm.dhe_named_group,
-            dhe_context, spdm_response->exchange_data, dhe_key_size,
-            session_info->secured_message_context);
-        libspdm_secured_message_dhe_free(
-            spdm_context->connection_info.algorithm.dhe_named_group, dhe_context);
-        dhe_context = NULL;
-    }
+    result = libspdm_secured_message_key_exchange_decapsulate(
+        &kem_context, spdm_response->exchange_data, rsp_key_exchange_size,
+        session_info->secured_message_context);
+    libspdm_secured_message_key_exchange_free(&kem_context);
     if (!result) {
         libspdm_free_session_id(spdm_context, *session_id);
         status = LIBSPDM_STATUS_CRYPTO_ERROR;
@@ -909,14 +774,7 @@ static libspdm_return_t libspdm_try_send_receive_key_exchange(
 receive_done:
     libspdm_release_receiver_buffer (spdm_context);
 free_exchange:
-    if (dhe_context != NULL) {
-        libspdm_secured_message_dhe_free(
-            spdm_context->connection_info.algorithm.dhe_named_group, dhe_context);
-    }
-    if (kem_context != NULL) {
-        libspdm_secured_message_kem_free(
-            spdm_context->connection_info.algorithm.kem_alg, kem_context);
-    }
+    libspdm_secured_message_key_exchange_free(&kem_context);
     return status;
 }
 

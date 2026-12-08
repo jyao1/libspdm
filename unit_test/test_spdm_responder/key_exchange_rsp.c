@@ -3209,6 +3209,160 @@ static void rsp_key_exchange_rsp_case34(void **state)
 #endif
 }
 
+/**
+ * Test 35: A hybrid key exchange, which is an ML-KEM key exchange and a DHE key exchange, of SPDM
+ *          1.5, with a hybrid signature.
+ * Expected behavior: the Responder returns KEY_EXCHANGE_RSP with the cipher text followed by the
+ *                    DHE public key and a 4723-byte hybrid signature, which the Requester can
+ *                    decapsulate to a shared secret of the same size as the Responder's. The
+ *                    secrets are equal, which test_spdm_secured_message checks, but libspdm
+ *                    clears the Responder's after it derives the handshake keys.
+ **/
+static void rsp_key_exchange_rsp_case35(void **state)
+{
+#if (LIBSPDM_HYBRID_MLKEM1024_ECDHE_P384_SUPPORT) && (LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT) && \
+    (LIBSPDM_ML_KEM_1024_SUPPORT) && (LIBSPDM_ECDHE_P384_SUPPORT) && \
+    (LIBSPDM_ML_DSA_87_SUPPORT) && (LIBSPDM_ECDSA_P384_SUPPORT) && (LIBSPDM_SHA384_SUPPORT) && \
+    !(LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT)
+    const uint32_t hybrid_kem_alg = SPDM_ALGORITHMS_HYBRID_KEM_ALG_MLKEM1024_ECDH_P384;
+    libspdm_return_t status;
+    libspdm_test_context_t *spdm_test_context;
+    libspdm_context_t *spdm_context;
+    size_t response_size;
+    /* The hybrid key exchange and signature make the response larger than the default size. */
+    uint8_t response[8192];
+    uint8_t request[sizeof(spdm_key_exchange_request_t) + LIBSPDM_REQ_EXCHANGE_DATA_MAX_SIZE +
+                    sizeof(uint16_t) + SPDM_MAX_OPAQUE_DATA_SIZE];
+    spdm_key_exchange_request_t *spdm_request;
+    spdm_key_exchange_response_t *spdm_response;
+    void *pqc_chain;
+    size_t pqc_chain_size;
+    void *base_chain;
+    size_t base_chain_size;
+    uint8_t *dual_chain;
+    uint8_t *ptr;
+    size_t request_exchange_size;
+    size_t response_exchange_size;
+    size_t opaque_size;
+    libspdm_secured_message_key_exchange_context_t kem_context;
+    uint16_t opaque_length;
+    size_t hmac_size;
+    uint32_t session_id;
+    libspdm_session_info_t *session_info;
+    libspdm_secured_message_context_t requester_secured_message_context;
+    libspdm_secured_message_context_t *responder_secured_message_context;
+
+    spdm_test_context = *state;
+    spdm_context = spdm_test_context->spdm_context;
+    spdm_test_context->case_id = 0x23;
+    spdm_context->connection_info.connection_state = LIBSPDM_CONNECTION_STATE_NEGOTIATED;
+    spdm_context->connection_info.capability.flags |=
+        SPDM_GET_CAPABILITIES_REQUEST_FLAGS_KEY_EX_CAP |
+        SPDM_GET_CAPABILITIES_REQUEST_FLAGS_MAC_CAP;
+    spdm_context->local_context.capability.flags |=
+        SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_KEY_EX_CAP |
+        SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_MAC_CAP |
+        SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_CERT_CAP;
+    spdm_context->connection_info.algorithm.base_hash_algo =
+        SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384;
+    spdm_context->connection_info.algorithm.hybrid_asym_algo =
+        SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384;
+    spdm_context->connection_info.algorithm.hybrid_kem_alg = hybrid_kem_alg;
+    spdm_context->connection_info.algorithm.measurement_spec = m_libspdm_use_measurement_spec;
+    spdm_context->connection_info.algorithm.measurement_hash_algo =
+        m_libspdm_use_measurement_hash_algo;
+    spdm_context->connection_info.algorithm.aead_cipher_suite = m_libspdm_use_aead_algo;
+    spdm_context->connection_info.version = SPDM_MESSAGE_VERSION_15 <<
+                                            SPDM_VERSION_NUMBER_SHIFT_BIT;
+    spdm_context->local_context.secured_message_version.secured_message_version_count = 1;
+
+    /* The slot has two certificate chains: the PQC one followed by the traditional one. */
+    assert_true(libspdm_read_pqc_responder_public_certificate_chain(
+                    SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384,
+                    SPDM_ALGORITHMS_PQC_ASYM_ALGO_ML_DSA_87,
+                    &pqc_chain, &pqc_chain_size, NULL, NULL));
+    assert_true(libspdm_read_responder_public_certificate_chain(
+                    SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384,
+                    SPDM_ALGORITHMS_BASE_ASYM_ALGO_TPM_ALG_ECDSA_ECC_NIST_P384,
+                    &base_chain, &base_chain_size, NULL, NULL));
+    dual_chain = malloc(pqc_chain_size + base_chain_size);
+    assert_non_null(dual_chain);
+    libspdm_copy_mem(dual_chain, pqc_chain_size + base_chain_size, pqc_chain, pqc_chain_size);
+    libspdm_copy_mem(dual_chain + pqc_chain_size, base_chain_size, base_chain, base_chain_size);
+    spdm_context->local_context.local_cert_chain_provision[0] = dual_chain;
+    spdm_context->local_context.local_cert_chain_provision_size[0] =
+        pqc_chain_size + base_chain_size;
+
+    libspdm_reset_message_a(spdm_context);
+
+    /* The Requester generates the encapsulation key and the DHE public key. */
+    assert_true(libspdm_secured_message_key_exchange_new(
+                    &kem_context, spdm_context->connection_info.version, 0, 0, hybrid_kem_alg,
+                    true));
+
+    libspdm_zero_mem(request, sizeof(request));
+    spdm_request = (void *)request;
+    spdm_request->header.spdm_version = SPDM_MESSAGE_VERSION_15;
+    spdm_request->header.request_response_code = SPDM_KEY_EXCHANGE;
+    spdm_request->header.param1 = SPDM_KEY_EXCHANGE_REQUEST_NO_MEASUREMENT_SUMMARY_HASH;
+    spdm_request->header.param2 = 0;
+    spdm_request->req_session_id = 0xFFFF;
+    libspdm_get_random_number(SPDM_RANDOM_DATA_SIZE, spdm_request->random_data);
+    ptr = (uint8_t *)(spdm_request + 1);
+    request_exchange_size = libspdm_get_hybrid_kem_encap_key_size(hybrid_kem_alg);
+    assert_true(libspdm_secured_message_key_exchange_generate_key(
+                    &kem_context, ptr, &request_exchange_size));
+    assert_int_equal(request_exchange_size, 1664);
+    ptr += request_exchange_size;
+    opaque_size = libspdm_get_opaque_data_supported_version_data_size(spdm_context);
+    libspdm_write_uint16(ptr, (uint16_t)opaque_size);
+    ptr += sizeof(uint16_t);
+    libspdm_build_opaque_data_supported_version_data(spdm_context, &opaque_size, ptr);
+    ptr += opaque_size;
+
+    response_size = sizeof(response);
+    status = libspdm_get_response_key_exchange(spdm_context, (size_t)(ptr - request), request,
+                                               &response_size, response);
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+    spdm_response = (void *)response;
+    assert_int_equal(spdm_response->header.request_response_code, SPDM_KEY_EXCHANGE_RSP);
+
+    /* The cipher text and the DHE public key, the opaque data, the signature and the HMAC. */
+    response_exchange_size = libspdm_get_hybrid_kem_cipher_text_size(hybrid_kem_alg);
+    assert_int_equal(response_exchange_size, 1664);
+    opaque_length = libspdm_read_uint16(
+        (const uint8_t *)spdm_response + sizeof(spdm_key_exchange_response_t) +
+        response_exchange_size);
+    hmac_size = libspdm_get_hash_size(SPDM_ALGORITHMS_BASE_HASH_ALGO_TPM_ALG_SHA_384);
+    assert_int_equal(response_size,
+                     sizeof(spdm_key_exchange_response_t) + response_exchange_size +
+                     sizeof(uint16_t) + opaque_length + 4723 + hmac_size);
+
+    /* The Requester computes the same shared secret. */
+    libspdm_zero_mem(&requester_secured_message_context, sizeof(requester_secured_message_context));
+    assert_true(libspdm_secured_message_key_exchange_decapsulate(
+                    &kem_context, (const uint8_t *)(spdm_response + 1), response_exchange_size,
+                    &requester_secured_message_context));
+    session_id = libspdm_generate_session_id(spdm_request->req_session_id,
+                                             spdm_response->rsp_session_id);
+    session_info = libspdm_get_session_info_via_session_id(spdm_context, session_id);
+    assert_non_null(session_info);
+    responder_secured_message_context = session_info->secured_message_context;
+    assert_int_equal(requester_secured_message_context.shared_key_size,
+                     responder_secured_message_context->shared_key_size);
+    assert_int_equal(responder_secured_message_context->shared_key_size,
+                     libspdm_get_hybrid_kem_shared_secret_size(hybrid_kem_alg));
+
+    libspdm_secured_message_key_exchange_free(&kem_context);
+    libspdm_free_session_id(spdm_context, session_id);
+    free(dual_chain);
+    free(pqc_chain);
+    free(base_chain);
+#else
+    skip();
+#endif
+}
+
 int libspdm_rsp_key_exchange_rsp_test(void)
 {
     const struct CMUnitTest test_cases[] = {
@@ -3282,6 +3436,8 @@ int libspdm_rsp_key_exchange_rsp_test(void)
         cmocka_unit_test_setup(rsp_key_exchange_rsp_case33, rsp_key_exchange_rsp_setup),
         /* The same, when LIBSPDM_ENABLE_CAPABILITY_HBEAT_CAP is disabled */
         cmocka_unit_test_setup(rsp_key_exchange_rsp_case34, rsp_key_exchange_rsp_setup),
+        /* a hybrid key exchange and a hybrid signature of SPDM 1.5 */
+        cmocka_unit_test_setup(rsp_key_exchange_rsp_case35, rsp_key_exchange_rsp_setup),
     };
 
     libspdm_test_context_t test_context = {
