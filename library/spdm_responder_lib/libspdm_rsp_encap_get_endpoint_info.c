@@ -206,13 +206,7 @@ libspdm_return_t libspdm_process_encap_response_endpoint_info(
     request_attributes = encap_context->req_attributes;
 
     if ((request_attributes & SPDM_GET_ENDPOINT_INFO_REQUEST_ATTRIBUTE_SIGNATURE_REQUESTED) != 0) {
-        if (spdm_context->connection_info.algorithm.req_pqc_asym_alg != 0) {
-            signature_size = libspdm_get_req_pqc_asym_signature_size(
-                spdm_context->connection_info.algorithm.req_pqc_asym_alg);
-        } else {
-            signature_size = libspdm_get_req_asym_signature_size(
-                spdm_context->connection_info.algorithm.req_base_asym_alg);
-        }
+        signature_size = libspdm_get_negotiated_signature_size(spdm_context, true);
         if ((spdm_response->header.param2 & SPDM_ENDPOINT_INFO_RESPONSE_SLOT_ID_MASK) != slot_id) {
             return LIBSPDM_STATUS_INVALID_MSG_FIELD;
         }
