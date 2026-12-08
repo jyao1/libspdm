@@ -136,7 +136,9 @@ bool libspdm_generate_session_handshake_key(void *spdm_secured_message_context,
     }
     #endif /* LIBSPDM_ENABLE_CAPABILITY_PSK_CAP */
     if (!(secured_message_context->use_psk)) {
-        if (secured_message_context->kem_alg != 0) {
+        if (secured_message_context->hybrid_kem_alg != 0) {
+            LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO, "[Hybrid KEM Secret]: "));
+        } else if (secured_message_context->kem_alg != 0) {
             LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO, "[KEM Secret]: "));
         } else {
             LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO, "[DHE Secret]: "));
