@@ -242,13 +242,7 @@ bool libspdm_generate_finish_req_signature(libspdm_context_t *spdm_context,
     uint8_t hash_data[LIBSPDM_MAX_HASH_SIZE];
 #endif
 
-    if (spdm_context->connection_info.algorithm.req_pqc_asym_alg != 0) {
-        signature_size = libspdm_get_req_pqc_asym_signature_size(
-            spdm_context->connection_info.algorithm.req_pqc_asym_alg);
-    } else {
-        signature_size = libspdm_get_req_asym_signature_size(
-            spdm_context->connection_info.algorithm.req_base_asym_alg);
-    }
+    signature_size = libspdm_get_negotiated_signature_size(spdm_context, true);
 
 #if !(LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT) || (LIBSPDM_DEBUG_PRINT_ENABLE)
     hash_size = libspdm_get_hash_size(spdm_context->connection_info.algorithm.base_hash_algo);
@@ -312,25 +306,13 @@ bool libspdm_generate_finish_req_signature(libspdm_context_t *spdm_context,
     LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO, "\n"));
 
 #if LIBSPDM_RECORD_TRANSCRIPT_DATA_SUPPORT
-    result = libspdm_requester_data_sign(
-        spdm_context,
-        spdm_context->connection_info.version,
-        libspdm_slot_id_to_key_pair_id(spdm_context, slot_id, true),
-        SPDM_FINISH,
-        spdm_context->connection_info.algorithm.req_base_asym_alg,
-        spdm_context->connection_info.algorithm.req_pqc_asym_alg,
-        spdm_context->connection_info.algorithm.base_hash_algo,
-        false, th_curr_data, th_curr_data_size, signature, &signature_size);
+    result = libspdm_sign_negotiated_message(
+        spdm_context, true, slot_id, SPDM_FINISH, false,
+        th_curr_data, th_curr_data_size, signature, &signature_size);
 #else
-    result = libspdm_requester_data_sign(
-        spdm_context,
-        spdm_context->connection_info.version,
-        libspdm_slot_id_to_key_pair_id(spdm_context, slot_id, true),
-        SPDM_FINISH,
-        spdm_context->connection_info.algorithm.req_base_asym_alg,
-        spdm_context->connection_info.algorithm.req_pqc_asym_alg,
-        spdm_context->connection_info.algorithm.base_hash_algo,
-        true, hash_data, hash_size, signature, &signature_size);
+    result = libspdm_sign_negotiated_message(
+        spdm_context, true, slot_id, SPDM_FINISH, true,
+        hash_data, hash_size, signature, &signature_size);
 #endif
     if (result) {
         LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO, "signature - "));
@@ -476,13 +458,7 @@ static libspdm_return_t libspdm_try_send_receive_finish(
     if (session_info->mut_auth_requested != 0) {
         spdm_request->header.param1 = SPDM_FINISH_REQUEST_ATTRIBUTES_SIGNATURE_INCLUDED;
         spdm_request->header.param2 = req_slot_id_param;
-        if (spdm_context->connection_info.algorithm.req_pqc_asym_alg != 0) {
-            signature_size = libspdm_get_req_pqc_asym_signature_size(
-                spdm_context->connection_info.algorithm.req_pqc_asym_alg);
-        } else {
-            signature_size = libspdm_get_req_asym_signature_size(
-                spdm_context->connection_info.algorithm.req_base_asym_alg);
-        }
+        signature_size = libspdm_get_negotiated_signature_size(spdm_context, true);
     }
 #endif
 
