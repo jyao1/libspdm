@@ -249,3 +249,87 @@ bool libspdm_kem_decapsulate(uint32_t kem_alg, void *context,
         return false;
     }
 }
+
+bool libspdm_get_hybrid_kem_component_algo(uint32_t hybrid_kem_alg, uint32_t *kem_alg,
+                                           uint16_t *dhe_named_group)
+{
+    *kem_alg = SPDM_ALGORITHMS_KEM_ALG_ML_KEM_1024;
+    switch (hybrid_kem_alg) {
+    case SPDM_ALGORITHMS_HYBRID_KEM_ALG_MLKEM1024_ECDH_P384:
+#if ((LIBSPDM_HYBRID_MLKEM1024_ECDHE_P384_SUPPORT) && (LIBSPDM_ML_KEM_1024_SUPPORT) && \
+        (LIBSPDM_ECDHE_P384_SUPPORT))
+        *dhe_named_group = SPDM_ALGORITHMS_DHE_NAMED_GROUP_SECP_384_R1;
+        return true;
+#else
+        break;
+#endif
+    case SPDM_ALGORITHMS_HYBRID_KEM_ALG_MLKEM1024_ECDH_P521:
+#if ((LIBSPDM_HYBRID_MLKEM1024_ECDHE_P521_SUPPORT) && (LIBSPDM_ML_KEM_1024_SUPPORT) && \
+        (LIBSPDM_ECDHE_P521_SUPPORT))
+        *dhe_named_group = SPDM_ALGORITHMS_DHE_NAMED_GROUP_SECP_521_R1;
+        return true;
+#else
+        break;
+#endif
+    default:
+        break;
+    }
+
+    *kem_alg = 0;
+    *dhe_named_group = 0;
+    return false;
+}
+
+uint32_t libspdm_get_hybrid_kem_encap_key_size(uint32_t hybrid_kem_alg)
+{
+    uint32_t kem_alg;
+    uint16_t dhe_named_group;
+    uint32_t kem_size;
+    uint32_t dhe_size;
+
+    if (!libspdm_get_hybrid_kem_component_algo(hybrid_kem_alg, &kem_alg, &dhe_named_group)) {
+        return 0;
+    }
+    kem_size = libspdm_get_kem_encap_key_size(kem_alg);
+    dhe_size = libspdm_get_dhe_pub_key_size(dhe_named_group);
+    if ((kem_size == 0) || (dhe_size == 0)) {
+        return 0;
+    }
+    return kem_size + dhe_size;
+}
+
+uint32_t libspdm_get_hybrid_kem_cipher_text_size(uint32_t hybrid_kem_alg)
+{
+    uint32_t kem_alg;
+    uint16_t dhe_named_group;
+    uint32_t kem_size;
+    uint32_t dhe_size;
+
+    if (!libspdm_get_hybrid_kem_component_algo(hybrid_kem_alg, &kem_alg, &dhe_named_group)) {
+        return 0;
+    }
+    kem_size = libspdm_get_kem_cipher_text_size(kem_alg);
+    dhe_size = libspdm_get_dhe_pub_key_size(dhe_named_group);
+    if ((kem_size == 0) || (dhe_size == 0)) {
+        return 0;
+    }
+    return kem_size + dhe_size;
+}
+
+uint32_t libspdm_get_hybrid_kem_shared_secret_size(uint32_t hybrid_kem_alg)
+{
+    uint32_t kem_alg;
+    uint16_t dhe_named_group;
+    uint32_t kem_size;
+    uint32_t dhe_size;
+
+    if (!libspdm_get_hybrid_kem_component_algo(hybrid_kem_alg, &kem_alg, &dhe_named_group)) {
+        return 0;
+    }
+    kem_size = libspdm_get_kem_shared_secret_size(kem_alg);
+    dhe_size = libspdm_get_dhe_shared_secret_size(dhe_named_group);
+    if ((kem_size == 0) || (dhe_size == 0)) {
+        return 0;
+    }
+    return kem_size + dhe_size;
+}

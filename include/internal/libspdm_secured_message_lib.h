@@ -14,9 +14,17 @@
 #include "hal/library/cryptlib.h"
 
 #if LIBSPDM_MAX_DHE_SS_SIZE >= LIBSPDM_MAX_KEM_SS_SIZE
-#define LIBSPDM_MAX_SHARED_KEY_SIZE LIBSPDM_MAX_DHE_SS_SIZE
+#define LIBSPDM_MAX_NON_HYBRID_SHARED_KEY_SIZE LIBSPDM_MAX_DHE_SS_SIZE
 #else
-#define LIBSPDM_MAX_SHARED_KEY_SIZE LIBSPDM_MAX_KEM_SS_SIZE
+#define LIBSPDM_MAX_NON_HYBRID_SHARED_KEY_SIZE LIBSPDM_MAX_KEM_SS_SIZE
+#endif
+
+/* The shared secret of a hybrid key exchange is the KEM shared secret followed by the DHE shared
+ * secret. */
+#if (LIBSPDM_MAX_HYBRID_KEM_SS_SIZE > LIBSPDM_MAX_NON_HYBRID_SHARED_KEY_SIZE)
+#define LIBSPDM_MAX_SHARED_KEY_SIZE LIBSPDM_MAX_HYBRID_KEM_SS_SIZE
+#else
+#define LIBSPDM_MAX_SHARED_KEY_SIZE LIBSPDM_MAX_NON_HYBRID_SHARED_KEY_SIZE
 #endif
 
 typedef struct {
@@ -56,6 +64,7 @@ typedef struct {
     uint32_t base_hash_algo;
     uint16_t dhe_named_group;
     uint32_t kem_alg;
+    uint32_t hybrid_kem_alg;
     uint16_t aead_cipher_suite;
     uint16_t key_schedule;
     size_t hash_size;
@@ -140,6 +149,28 @@ void libspdm_secured_message_set_algorithms(void *spdm_secured_message_context,
                                             uint32_t kem_alg,
                                             uint16_t aead_cipher_suite,
                                             uint16_t key_schedule);
+
+/**
+ * Same as libspdm_secured_message_set_algorithms, and it also sets the hybrid KEM algorithm. If
+ * hybrid_kem_alg is not 0, it is a hybrid key exchange, and dhe_named_group and kem_alg are 0.
+ *
+ * @param  spdm_secured_message_context    A pointer to the SPDM secured message context.
+ * @param  base_hash_algo                 Indicate the negotiated base_hash_algo for the SPDM session.
+ * @param  dhe_named_group                Indicate the negotiated dhe_named_group for the SPDM session.
+ * @param  kem_alg                        Indicate the negotiated kem_alg for the SPDM session.
+ * @param  hybrid_kem_alg                 Indicate the negotiated hybrid_kem_alg for the SPDM session.
+ * @param  aead_cipher_suite              Indicate the negotiated aead_cipher_suite for the SPDM session.
+ * @param  key_schedule                   Indicate the negotiated key_schedule for the SPDM session.
+ */
+void libspdm_secured_message_set_algorithms_hybrid(void *spdm_secured_message_context,
+                                                   spdm_version_number_t version,
+                                                   spdm_version_number_t secured_message_version,
+                                                   uint32_t base_hash_algo,
+                                                   uint16_t dhe_named_group,
+                                                   uint32_t kem_alg,
+                                                   uint32_t hybrid_kem_alg,
+                                                   uint16_t aead_cipher_suite,
+                                                   uint16_t key_schedule);
 
 #if LIBSPDM_ENABLE_CAPABILITY_PSK_CAP
 /**
@@ -323,6 +354,135 @@ bool libspdm_secured_message_kem_encapsulate(
  **/
 bool libspdm_secured_message_kem_decapsulate(
     uint32_t kem_alg, void *kem_context,
+    const uint8_t *peer_cipher_text, size_t peer_cipher_text_size,
+    void *spdm_secured_message_context);
+
+/**
+ * The contexts of a key exchange. The key exchange is a DHE key exchange, a KEM key exchange, or a
+ * hybrid KEM key exchange, which is a KEM key exchange followed by a DHE key exchange. The caller
+ * does not need to know which, because the functions below handle the difference.
+ **/
+typedef struct {
+    uint16_t dhe_named_group;
+    uint32_t kem_alg;
+    void *dhe_context;
+    void *kem_context;
+} libspdm_secured_message_key_exchange_context_t;
+
+/**
+ * Returns the size of the ExchangeData of the KEY_EXCHANGE: the DHE public key, the KEM
+ * encapsulation key, or the KEM encapsulation key followed by the DHE public key.
+ *
+ * @param  dhe_named_group  SPDM dhe_named_group
+ * @param  kem_alg          SPDM kem_alg
+ * @param  hybrid_kem_alg   SPDM hybrid_kem_alg. If it is not 0, it is a hybrid key exchange.
+ *                          Else if kem_alg is not 0, it is a KEM key exchange. Else it is a DHE
+ *                          key exchange.
+ *
+ * @return The size in bytes, or 0 if the algorithm is not supported.
+ **/
+uint32_t libspdm_secured_message_key_exchange_get_encap_key_size(
+    uint16_t dhe_named_group, uint32_t kem_alg, uint32_t hybrid_kem_alg);
+
+/**
+ * Returns the size of the ExchangeData of the KEY_EXCHANGE_RSP: the DHE public key, the KEM cipher
+ * text, or the KEM cipher text followed by the DHE public key.
+ *
+ * @param  dhe_named_group  SPDM dhe_named_group
+ * @param  kem_alg          SPDM kem_alg
+ * @param  hybrid_kem_alg   SPDM hybrid_kem_alg. If it is not 0, it is a hybrid key exchange.
+ *                          Else if kem_alg is not 0, it is a KEM key exchange. Else it is a DHE
+ *                          key exchange.
+ *
+ * @return The size in bytes, or 0 if the algorithm is not supported.
+ **/
+uint32_t libspdm_secured_message_key_exchange_get_cipher_text_size(
+    uint16_t dhe_named_group, uint32_t kem_alg, uint32_t hybrid_kem_alg);
+
+/**
+ * Allocates and initializes the contexts of a DHE, KEM or hybrid KEM key exchange, based upon the
+ * negotiated algorithms.
+ *
+ * @param  context          The contexts to initialize.
+ * @param  spdm_version     The SPDM version.
+ * @param  dhe_named_group  SPDM dhe_named_group
+ * @param  kem_alg          SPDM kem_alg
+ * @param  hybrid_kem_alg   SPDM hybrid_kem_alg. If it is not 0, it is a hybrid key exchange.
+ *                          Else if kem_alg is not 0, it is a KEM key exchange. Else it is a DHE
+ *                          key exchange.
+ * @param  is_initiator     if the caller is initiator.
+ *                          true: initiator
+ *                          false: not an initiator
+ *
+ * @retval true   The contexts are initialized. The caller shall free them.
+ * @retval false  The contexts are not initialized.
+ **/
+bool libspdm_secured_message_key_exchange_new(
+    libspdm_secured_message_key_exchange_context_t *context,
+    spdm_version_number_t spdm_version, uint16_t dhe_named_group, uint32_t kem_alg,
+    uint32_t hybrid_kem_alg, bool is_initiator);
+
+/**
+ * Releases the contexts of a key exchange.
+ *
+ * @param  context  The contexts to release.
+ **/
+void libspdm_secured_message_key_exchange_free(
+    libspdm_secured_message_key_exchange_context_t *context);
+
+/**
+ * Generates the ExchangeData of the KEY_EXCHANGE, which is the DHE public key, the KEM
+ * encapsulation key, or the KEM encapsulation key followed by the DHE public key.
+ *
+ * @param  context          The contexts of the initiator.
+ * @param  encap_key        The buffer to store the ExchangeData.
+ * @param  encap_key_size   On input, the size of the buffer. On output, the size of the data.
+ *
+ * @retval true   The data is generated.
+ * @retval false  The data is not generated, or the buffer is too small.
+ **/
+bool libspdm_secured_message_key_exchange_generate_key(
+    libspdm_secured_message_key_exchange_context_t *context,
+    uint8_t *encap_key, size_t *encap_key_size);
+
+/**
+ * Generates the ExchangeData of the KEY_EXCHANGE_RSP, which is the DHE public key, the KEM cipher
+ * text, or the KEM cipher text followed by the DHE public key, and computes the shared secret,
+ * which is the DHE shared secret, the KEM shared secret, or the KEM shared secret followed by the
+ * DHE shared secret. The shared secret is stored in the secured message context.
+ *
+ * @param  context                       The contexts of the responder.
+ * @param  peer_encap_key                The ExchangeData of the KEY_EXCHANGE.
+ * @param  peer_encap_key_size           The size in bytes of the ExchangeData of the KEY_EXCHANGE.
+ * @param  cipher_text                   The buffer to store the ExchangeData.
+ * @param  cipher_text_size              On input, the size of the buffer. On output, the size of
+ *                                       the data.
+ * @param  spdm_secured_message_context  A pointer to the SPDM secured message context.
+ *
+ * @retval true   The data and the shared secret are generated.
+ * @retval false  They are not generated, or the buffer is too small.
+ **/
+bool libspdm_secured_message_key_exchange_encapsulate(
+    libspdm_secured_message_key_exchange_context_t *context,
+    const uint8_t *peer_encap_key, size_t peer_encap_key_size,
+    uint8_t *cipher_text, size_t *cipher_text_size,
+    void *spdm_secured_message_context);
+
+/**
+ * Computes the shared secret from the ExchangeData of the KEY_EXCHANGE_RSP, and stores it in the
+ * secured message context.
+ *
+ * @param  context                       The contexts of the initiator.
+ * @param  peer_cipher_text              The ExchangeData of the KEY_EXCHANGE_RSP.
+ * @param  peer_cipher_text_size         The size in bytes of the ExchangeData of the
+ *                                       KEY_EXCHANGE_RSP.
+ * @param  spdm_secured_message_context  A pointer to the SPDM secured message context.
+ *
+ * @retval true   The shared secret is computed.
+ * @retval false  It is not computed.
+ **/
+bool libspdm_secured_message_key_exchange_decapsulate(
+    libspdm_secured_message_key_exchange_context_t *context,
     const uint8_t *peer_cipher_text, size_t peer_cipher_text_size,
     void *spdm_secured_message_context);
 

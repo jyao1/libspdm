@@ -129,28 +129,73 @@ extern "C" {
 #define LIBSPDM_MAX_PQC_ASYM_SIG_SIZE 1
 #endif
 
-#if (LIBSPDM_MAX_KEM_ENCAP_KEY_SIZE > LIBSPDM_MAX_DHE_KEY_SIZE)
-#define LIBSPDM_REQ_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_KEM_ENCAP_KEY_SIZE
+/* A hybrid key exchange has the ML-KEM-1024 data followed by the ECDH data. The sizes are of
+ * ML-KEM-1024 (1568-byte encapsulation key and cipher text, 32-byte shared secret) and of ECDH
+ * P-521 (132-byte public key, 66-byte shared secret) or P-384 (96 and 48 bytes). */
+#if (LIBSPDM_HYBRID_MLKEM1024_ECDHE_P521_SUPPORT)
+#define LIBSPDM_MAX_HYBRID_KEM_ENCAP_KEY_SIZE (1568 + 132)
+#define LIBSPDM_MAX_HYBRID_KEM_CT_SIZE (1568 + 132)
+#define LIBSPDM_MAX_HYBRID_KEM_SS_SIZE (32 + 66)
+#elif (LIBSPDM_HYBRID_MLKEM1024_ECDHE_P384_SUPPORT)
+#define LIBSPDM_MAX_HYBRID_KEM_ENCAP_KEY_SIZE (1568 + 96)
+#define LIBSPDM_MAX_HYBRID_KEM_CT_SIZE (1568 + 96)
+#define LIBSPDM_MAX_HYBRID_KEM_SS_SIZE (32 + 48)
 #else
-#define LIBSPDM_REQ_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_DHE_KEY_SIZE
+#define LIBSPDM_MAX_HYBRID_KEM_ENCAP_KEY_SIZE 1
+#define LIBSPDM_MAX_HYBRID_KEM_CT_SIZE 1
+#define LIBSPDM_MAX_HYBRID_KEM_SS_SIZE 1
+#endif
+
+/* A hybrid signature has the ML-DSA-87 signature (4627 bytes) followed by the traditional
+ * signature: RSA-4096 (512 bytes), RSA-3072 (384), Ed448 (114) or ECDSA P-384 (96). */
+#if (LIBSPDM_HYBRID_MLDSA87_RSA4096_PSS_SUPPORT)
+#define LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE (4627 + 512)
+#elif (LIBSPDM_HYBRID_MLDSA87_RSA3072_PSS_SUPPORT)
+#define LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE (4627 + 384)
+#elif (LIBSPDM_HYBRID_MLDSA87_ED448_SUPPORT)
+#define LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE (4627 + 57 * 2)
+#elif (LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT)
+#define LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE (4627 + 48 * 2)
+#else
+#define LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE 1
+#endif
+
+#if (LIBSPDM_MAX_KEM_ENCAP_KEY_SIZE > LIBSPDM_MAX_DHE_KEY_SIZE)
+#define LIBSPDM_MAX_NON_HYBRID_EXCHANGE_DATA_SIZE LIBSPDM_MAX_KEM_ENCAP_KEY_SIZE
+#else
+#define LIBSPDM_MAX_NON_HYBRID_EXCHANGE_DATA_SIZE LIBSPDM_MAX_DHE_KEY_SIZE
+#endif
+
+#if (LIBSPDM_MAX_HYBRID_KEM_ENCAP_KEY_SIZE > LIBSPDM_MAX_NON_HYBRID_EXCHANGE_DATA_SIZE)
+#define LIBSPDM_REQ_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_HYBRID_KEM_ENCAP_KEY_SIZE
+#else
+#define LIBSPDM_REQ_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_NON_HYBRID_EXCHANGE_DATA_SIZE
 #endif
 
 #if (LIBSPDM_MAX_KEM_CT_SIZE > LIBSPDM_MAX_DHE_KEY_SIZE)
-#define LIBSPDM_RSP_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_KEM_CT_SIZE
+#define LIBSPDM_MAX_NON_HYBRID_RSP_EXCHANGE_DATA_SIZE LIBSPDM_MAX_KEM_CT_SIZE
 #else
-#define LIBSPDM_RSP_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_DHE_KEY_SIZE
+#define LIBSPDM_MAX_NON_HYBRID_RSP_EXCHANGE_DATA_SIZE LIBSPDM_MAX_DHE_KEY_SIZE
+#endif
+
+#if (LIBSPDM_MAX_HYBRID_KEM_CT_SIZE > LIBSPDM_MAX_NON_HYBRID_RSP_EXCHANGE_DATA_SIZE)
+#define LIBSPDM_RSP_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_HYBRID_KEM_CT_SIZE
+#else
+#define LIBSPDM_RSP_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_NON_HYBRID_RSP_EXCHANGE_DATA_SIZE
 #endif
 
 #if (LIBSPDM_MAX_PQC_ASYM_SIG_SIZE > LIBSPDM_MAX_ASYM_SIG_SIZE)
-#define LIBSPDM_REQ_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_PQC_ASYM_SIG_SIZE
+#define LIBSPDM_MAX_NON_HYBRID_SIGNATURE_DATA_SIZE LIBSPDM_MAX_PQC_ASYM_SIG_SIZE
 #else
-#define LIBSPDM_REQ_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_ASYM_SIG_SIZE
+#define LIBSPDM_MAX_NON_HYBRID_SIGNATURE_DATA_SIZE LIBSPDM_MAX_ASYM_SIG_SIZE
 #endif
 
-#if (LIBSPDM_MAX_PQC_ASYM_SIG_SIZE > LIBSPDM_MAX_ASYM_SIG_SIZE)
-#define LIBSPDM_RSP_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_PQC_ASYM_SIG_SIZE
+#if (LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE > LIBSPDM_MAX_NON_HYBRID_SIGNATURE_DATA_SIZE)
+#define LIBSPDM_REQ_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE
+#define LIBSPDM_RSP_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE
 #else
-#define LIBSPDM_RSP_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_ASYM_SIG_SIZE
+#define LIBSPDM_REQ_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_NON_HYBRID_SIGNATURE_DATA_SIZE
+#define LIBSPDM_RSP_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_NON_HYBRID_SIGNATURE_DATA_SIZE
 #endif
 
 /**
@@ -1773,6 +1818,50 @@ uint32_t libspdm_get_kem_cipher_text_size(uint32_t kem_alg);
  * @return SPDM KEM algorithm shared secret size.
  **/
 uint32_t libspdm_get_kem_shared_secret_size(uint32_t kem_alg);
+
+/**
+ * This function returns the KEM algorithm and the DHE named group of a hybrid KEM algorithm. The
+ * ExchangeData of a hybrid key exchange is the KEM data followed by the DHE data.
+ *
+ * @param  hybrid_kem_alg   SPDM hybrid_kem_alg
+ * @param  kem_alg          SPDM kem_alg of the hybrid KEM algorithm.
+ * @param  dhe_named_group  SPDM dhe_named_group of the hybrid KEM algorithm.
+ *
+ * @retval true   The hybrid KEM algorithm is known.
+ * @retval false  The hybrid KEM algorithm is unknown.
+ **/
+bool libspdm_get_hybrid_kem_component_algo(uint32_t hybrid_kem_alg, uint32_t *kem_alg,
+                                           uint16_t *dhe_named_group);
+
+/**
+ * This function returns the size of the ExchangeData of the KEY_EXCHANGE of a hybrid KEM
+ * algorithm: the KEM encapsulation key followed by the DHE public key.
+ *
+ * @param  hybrid_kem_alg  SPDM hybrid_kem_alg
+ *
+ * @return The size in bytes, or 0 if it is not supported.
+ **/
+uint32_t libspdm_get_hybrid_kem_encap_key_size(uint32_t hybrid_kem_alg);
+
+/**
+ * This function returns the size of the ExchangeData of the KEY_EXCHANGE_RSP of a hybrid KEM
+ * algorithm: the KEM cipher text followed by the DHE public key.
+ *
+ * @param  hybrid_kem_alg  SPDM hybrid_kem_alg
+ *
+ * @return The size in bytes, or 0 if it is not supported.
+ **/
+uint32_t libspdm_get_hybrid_kem_cipher_text_size(uint32_t hybrid_kem_alg);
+
+/**
+ * This function returns the size of the shared secret of a hybrid KEM algorithm: the KEM shared
+ * secret followed by the DHE shared secret.
+ *
+ * @param  hybrid_kem_alg  SPDM hybrid_kem_alg
+ *
+ * @return The size in bytes, or 0 if it is not supported.
+ **/
+uint32_t libspdm_get_hybrid_kem_shared_secret_size(uint32_t hybrid_kem_alg);
 
 /**
  * Allocates and Initializes one KEM context for subsequent use,
