@@ -67,6 +67,7 @@ void libspdm_secured_message_set_algorithms(void *spdm_secured_message_context,
                                             uint32_t base_hash_algo,
                                             uint16_t dhe_named_group,
                                             uint32_t kem_alg,
+                                            uint32_t hybrid_kem_alg,
                                             uint16_t aead_cipher_suite,
                                             uint16_t key_schedule)
 {
@@ -78,12 +79,16 @@ void libspdm_secured_message_set_algorithms(void *spdm_secured_message_context,
     secured_message_context->base_hash_algo = base_hash_algo;
     secured_message_context->dhe_named_group = dhe_named_group;
     secured_message_context->kem_alg = kem_alg;
+    secured_message_context->hybrid_kem_alg = hybrid_kem_alg;
     secured_message_context->aead_cipher_suite = aead_cipher_suite;
     secured_message_context->key_schedule = key_schedule;
 
     secured_message_context->hash_size =
         libspdm_get_hash_size(secured_message_context->base_hash_algo);
-    if (kem_alg != 0) {
+    if (hybrid_kem_alg != 0) {
+        secured_message_context->shared_key_size = libspdm_get_hybrid_kem_shared_secret_size(
+            secured_message_context->hybrid_kem_alg);
+    } else if (kem_alg != 0) {
         secured_message_context->shared_key_size = libspdm_get_kem_shared_secret_size(
             secured_message_context->kem_alg);
     } else {
