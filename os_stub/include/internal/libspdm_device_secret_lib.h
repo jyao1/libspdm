@@ -277,6 +277,9 @@ bool libspdm_get_requester_pqc_private_key_from_raw_data(uint32_t req_pqc_asym_a
  * matches. */
 uint8_t libspdm_get_key_pair_id_by_slot(uint32_t base_asym_algo, uint32_t pqc_asym_algo,
                                         uint8_t slot_id);
+
+/* Return true if the key pair of key_pair_id backs slot_id, whatever its algorithm is. */
+bool libspdm_is_key_pair_assoc_with_slot(uint8_t key_pair_id, uint8_t slot_id);
 #endif
 
 /* External*/

@@ -431,6 +431,22 @@ uint8_t libspdm_get_key_pair_id_by_slot(uint32_t base_asym_algo, uint32_t pqc_as
     return 0;
 }
 
+/* Return true if the key pair of key_pair_id backs slot_id. A hybrid algorithm has the KeyPairID of
+ * one key pair, and the signing path asks for the leaf key of each of its two components with it, so
+ * the key of a component is selected by the slot that the key pair backs, not by the algorithm of
+ * the key pair. */
+bool libspdm_is_key_pair_assoc_with_slot(uint8_t key_pair_id, uint8_t slot_id)
+{
+    if (m_total_key_pair_count == 0) {
+        libspdm_init_key_pair_info();
+    }
+
+    if ((key_pair_id == 0) || (key_pair_id > m_total_key_pair_count)) {
+        return false;
+    }
+    return (m_key_pair_info[key_pair_id - 1].assoc_cert_slot_mask & (1 << slot_id)) != 0;
+}
+
 /**
  * read the key pair info of the key_pair_id.
  *
