@@ -156,6 +156,34 @@ extern bool libspdm_write_key_pair_info(
     uint32_t desired_pqc_asym_algo,
     uint8_t desired_assoc_cert_slot_mask,
     bool * need_reset);
+
+/**
+ * write the key pair info of the key_pair_id, with the hybrid asymmetric algorithm of SPDM 1.5.
+ *
+ * libspdm calls this function instead of libspdm_write_key_pair_info() for an SPDM 1.5 connection,
+ * if a hybrid asymmetric algorithm is supported. The other parameters are those of
+ * libspdm_write_key_pair_info(). desired_hybrid_asym_algo uses the
+ * SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_* encoding, and 0 means that the value does not change. For
+ * the erase operation it is 0. libspdm_read_key_pair_info_hybrid() must return the new values as
+ * soon as this function returns, unless need_reset is true.
+ *
+ * @param  desired_hybrid_asym_algo  Indicate the desired hybrid asymmetric algorithm for the
+ *                                   requested key pair ID.
+ *
+ * @retval true  set key pair info successfully.
+ * @retval false set key pair info failed.
+ **/
+extern bool libspdm_write_key_pair_info_hybrid(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t key_pair_id,
+    uint8_t operation,
+    uint16_t desired_key_usage,
+    uint32_t desired_asym_algo,
+    uint32_t desired_pqc_asym_algo,
+    uint32_t desired_hybrid_asym_algo,
+    uint8_t desired_assoc_cert_slot_mask,
+    bool * need_reset);
 #endif /* LIBSPDM_ENABLE_CAPABILITY_SET_KEY_PAIR_INFO_CAP */
 
 #endif /* RESPONDER_KEY_PAIR_INFO_H */

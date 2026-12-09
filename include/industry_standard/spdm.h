@@ -1804,6 +1804,9 @@ typedef struct {
      * Below is added in SPDM 1.4.
      * uint8_t desired_pqc_asym_algo_len;
      * uint8_t desired_pqc_asym_algo[desired_pqc_asym_algo_len];
+     *
+     * Below is added in SPDM 1.5.
+     * uint32_t desired_hybrid_asym_algo;
      */
 } spdm_set_key_pair_info_request_t;
 

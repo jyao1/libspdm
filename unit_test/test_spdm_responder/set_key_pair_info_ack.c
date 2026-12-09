@@ -915,6 +915,171 @@ static void rsp_set_key_pair_info_ack_case6(void **state)
     free(set_key_pair_info_request);
 }
 
+#if (LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+    (LIBSPDM_ECDSA_P384_SUPPORT)
+/* Build an SPDM 1.5 SET_KEY_PAIR_INFO request, which has the DesiredHybridAsymAlgo field. */
+static size_t rsp_set_key_pair_info_ack_build_v15(
+    uint8_t *buffer, uint8_t operation, uint8_t key_pair_id, uint16_t desired_key_usage,
+    uint32_t desired_asym_algo, uint32_t desired_pqc_asym_algo, uint32_t desired_hybrid_asym_algo,
+    uint8_t desired_assoc_cert_slot_mask)
+{
+    spdm_set_key_pair_info_request_t *request;
+    uint8_t *ptr;
+
+    request = (void *)buffer;
+    libspdm_zero_mem(buffer, 64);
+    request->header.spdm_version = SPDM_MESSAGE_VERSION_15;
+    request->header.request_response_code = SPDM_SET_KEY_PAIR_INFO;
+    request->header.param1 = operation;
+    request->key_pair_id = key_pair_id;
+    if (operation == SPDM_SET_KEY_PAIR_INFO_ERASE_OPERATION) {
+        return sizeof(spdm_set_key_pair_info_request_t);
+    }
+
+    ptr = (uint8_t *)(request + 1);
+    ptr += sizeof(uint8_t);
+    libspdm_write_uint16(ptr, desired_key_usage);
+    ptr += sizeof(uint16_t);
+    libspdm_write_uint32(ptr, desired_asym_algo);
+    ptr += sizeof(uint32_t);
+    *ptr = desired_assoc_cert_slot_mask;
+    ptr += sizeof(uint8_t);
+    *ptr = sizeof(uint32_t);
+    ptr += sizeof(uint8_t);
+    libspdm_write_uint32(ptr, desired_pqc_asym_algo);
+    ptr += sizeof(uint32_t);
+    libspdm_write_uint32(ptr, desired_hybrid_asym_algo);
+    ptr += sizeof(uint32_t);
+    return (size_t)(ptr - buffer);
+}
+
+/**
+ * Test 8: SET_KEY_PAIR_INFO of the key pair of a hybrid asymmetric algorithm in SPDM 1.5.
+ * Expected Behavior: the key pair is erased, and then generated with the desired hybrid asymmetric
+ * algorithm. A desired hybrid algorithm that is not in the capabilities, and two desired algorithms,
+ * are rejected with ERROR(InvalidRequest). The existing API reads no hybrid algorithm.
+ **/
+static void rsp_set_key_pair_info_ack_case8(void **state)
+{
+    libspdm_return_t status;
+    libspdm_test_context_t *spdm_test_context;
+    libspdm_context_t *spdm_context;
+    size_t response_size;
+    uint8_t response[LIBSPDM_MAX_SPDM_MSG_SIZE];
+    uint8_t request[64];
+    size_t request_size;
+    spdm_set_key_pair_info_ack_response_t *spdm_response;
+    uint8_t key_pair_id;
+    uint8_t total_key_pairs;
+    uint16_t capabilities;
+    uint16_t key_usage_capabilities;
+    uint16_t current_key_usage;
+    uint32_t asym_algo_capabilities;
+    uint32_t current_asym_algo;
+    uint32_t pqc_asym_algo_capabilities;
+    uint32_t current_pqc_asym_algo;
+    uint32_t hybrid_asym_algo_capabilities;
+    uint32_t current_hybrid_asym_algo;
+    uint8_t assoc_cert_slot_mask;
+
+    spdm_test_context = *state;
+    spdm_context = spdm_test_context->spdm_context;
+    spdm_test_context->case_id = 0x8;
+    spdm_context->connection_info.version = SPDM_MESSAGE_VERSION_15 <<
+                                            SPDM_VERSION_NUMBER_SHIFT_BIT;
+    spdm_context->connection_info.connection_state = LIBSPDM_CONNECTION_STATE_AUTHENTICATED;
+    spdm_context->connection_info.algorithm.base_asym_algo = m_libspdm_use_asym_algo;
+    spdm_context->local_context.capability.flags |=
+        SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_SET_KEY_PAIR_INFO_CAP;
+    /* The change is applied without a reset. */
+    spdm_context->local_context.capability.flags &=
+        ~SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_SET_KEY_PAIR_RESET_CAP;
+
+    key_pair_id = libspdm_get_key_pair_id_by_slot_hybrid(
+        0, 0, SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384, 0);
+    assert_int_not_equal(key_pair_id, 0);
+
+    /* Remove the association, so that the key pair can be erased. */
+    request_size = rsp_set_key_pair_info_ack_build_v15(
+        request, SPDM_SET_KEY_PAIR_INFO_CHANGE_OPERATION, key_pair_id, 0, 0, 0, 0, 0);
+    response_size = sizeof(response);
+    status = libspdm_get_response_set_key_pair_info_ack(
+        spdm_context, request_size, request, &response_size, response);
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+    spdm_response = (void *)response;
+    assert_int_equal(spdm_response->header.request_response_code, SPDM_SET_KEY_PAIR_INFO_ACK);
+
+    /* Erase it. */
+    request_size = rsp_set_key_pair_info_ack_build_v15(
+        request, SPDM_SET_KEY_PAIR_INFO_ERASE_OPERATION, key_pair_id, 0, 0, 0, 0, 0);
+    response_size = sizeof(response);
+    status = libspdm_get_response_set_key_pair_info_ack(
+        spdm_context, request_size, request, &response_size, response);
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+    assert_int_equal(spdm_response->header.request_response_code, SPDM_SET_KEY_PAIR_INFO_ACK);
+    assert_true(libspdm_read_key_pair_info_hybrid(
+                    spdm_context, NULL, key_pair_id, &total_key_pairs, &capabilities,
+                    &key_usage_capabilities, &current_key_usage, &asym_algo_capabilities,
+                    &current_asym_algo, &pqc_asym_algo_capabilities, &current_pqc_asym_algo,
+                    &hybrid_asym_algo_capabilities, &current_hybrid_asym_algo,
+                    &assoc_cert_slot_mask, NULL, NULL));
+    assert_int_equal(current_hybrid_asym_algo, 0);
+
+    /* Two desired algorithms are rejected. */
+    request_size = rsp_set_key_pair_info_ack_build_v15(
+        request, SPDM_SET_KEY_PAIR_INFO_GENERATE_OPERATION, key_pair_id,
+        SPDM_KEY_USAGE_BIT_MASK_KEY_EX_USE, SPDM_KEY_PAIR_ASYM_ALGO_CAP_ECC384, 0,
+        SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ECDSA_P384, 0);
+    response_size = sizeof(response);
+    status = libspdm_get_response_set_key_pair_info_ack(
+        spdm_context, request_size, request, &response_size, response);
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+    assert_int_equal(spdm_response->header.request_response_code, SPDM_ERROR);
+    assert_int_equal(spdm_response->header.param1, SPDM_ERROR_CODE_INVALID_REQUEST);
+
+    /* A hybrid algorithm that is not in the capabilities is rejected. */
+    request_size = rsp_set_key_pair_info_ack_build_v15(
+        request, SPDM_SET_KEY_PAIR_INFO_GENERATE_OPERATION, key_pair_id,
+        SPDM_KEY_USAGE_BIT_MASK_KEY_EX_USE, 0, 0, 0x80, 0);
+    response_size = sizeof(response);
+    status = libspdm_get_response_set_key_pair_info_ack(
+        spdm_context, request_size, request, &response_size, response);
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+    assert_int_equal(spdm_response->header.request_response_code, SPDM_ERROR);
+    assert_int_equal(spdm_response->header.param1, SPDM_ERROR_CODE_INVALID_REQUEST);
+
+    /* Generate the key pair with the hybrid asymmetric algorithm. */
+    request_size = rsp_set_key_pair_info_ack_build_v15(
+        request, SPDM_SET_KEY_PAIR_INFO_GENERATE_OPERATION, key_pair_id,
+        SPDM_KEY_USAGE_BIT_MASK_KEY_EX_USE, 0, 0,
+        SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ECDSA_P384, 0);
+    response_size = sizeof(response);
+    status = libspdm_get_response_set_key_pair_info_ack(
+        spdm_context, request_size, request, &response_size, response);
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+    assert_int_equal(spdm_response->header.request_response_code, SPDM_SET_KEY_PAIR_INFO_ACK);
+    assert_true(libspdm_read_key_pair_info_hybrid(
+                    spdm_context, NULL, key_pair_id, &total_key_pairs, &capabilities,
+                    &key_usage_capabilities, &current_key_usage, &asym_algo_capabilities,
+                    &current_asym_algo, &pqc_asym_algo_capabilities, &current_pqc_asym_algo,
+                    &hybrid_asym_algo_capabilities, &current_hybrid_asym_algo,
+                    &assoc_cert_slot_mask, NULL, NULL));
+    assert_int_equal(current_hybrid_asym_algo,
+                     SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ECDSA_P384);
+    assert_int_equal(current_asym_algo, 0);
+    assert_int_equal(current_pqc_asym_algo, 0);
+
+    /* Restore the association of slots 0 and 1, which the other tests use. */
+    request_size = rsp_set_key_pair_info_ack_build_v15(
+        request, SPDM_SET_KEY_PAIR_INFO_CHANGE_OPERATION, key_pair_id, 0, 0, 0, 0, 0x03);
+    response_size = sizeof(response);
+    status = libspdm_get_response_set_key_pair_info_ack(
+        spdm_context, request_size, request, &response_size, response);
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+    assert_int_equal(spdm_response->header.request_response_code, SPDM_SET_KEY_PAIR_INFO_ACK);
+}
+#endif
+
 int libspdm_rsp_set_key_pair_info_ack_test(void)
 {
     const struct CMUnitTest test_cases[] = {
@@ -932,6 +1097,11 @@ int libspdm_rsp_set_key_pair_info_ack_test(void)
         cmocka_unit_test(rsp_set_key_pair_info_ack_case7),
         /* Context (DIGESTS) coherence after a no-reset association change*/
         cmocka_unit_test(rsp_set_key_pair_info_ack_case6),
+#if (LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+    (LIBSPDM_ECDSA_P384_SUPPORT)
+        /* SET_KEY_PAIR_INFO of the key pair of a hybrid asymmetric algorithm in SPDM 1.5 */
+        cmocka_unit_test(rsp_set_key_pair_info_ack_case8),
+#endif
     };
 
     libspdm_test_context_t test_context = {

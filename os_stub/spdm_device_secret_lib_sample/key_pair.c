@@ -690,6 +690,7 @@ typedef struct
     uint16_t desired_key_usage;
     uint32_t desired_asym_algo;
     uint32_t desired_pqc_asym_algo;
+    uint32_t desired_hybrid_asym_algo;
     uint8_t desired_assoc_cert_slot_mask;
 } libspdm_cached_key_pair_info_data_t;
 
@@ -718,14 +719,13 @@ bool libspdm_cache_last_set_key_pair_info_request(const uint8_t *last_set_key_pa
     return res;
 }
 
-bool libspdm_write_key_pair_info(
-    void *spdm_context,
-    const uint32_t *session_id,
+static bool libspdm_write_key_pair_info_all(
     uint8_t key_pair_id,
     uint8_t operation,
     uint16_t desired_key_usage,
     uint32_t desired_asym_algo,
     uint32_t desired_pqc_asym_algo,
+    uint32_t desired_hybrid_asym_algo,
     uint8_t desired_assoc_cert_slot_mask,
     bool *need_reset)
 {
@@ -752,16 +752,20 @@ bool libspdm_write_key_pair_info(
             (cached_key_pair_info->desired_key_usage == desired_key_usage) &&
             (cached_key_pair_info->desired_asym_algo == desired_asym_algo) &&
             (cached_key_pair_info->desired_pqc_asym_algo == desired_pqc_asym_algo) &&
+            (cached_key_pair_info->desired_hybrid_asym_algo == desired_hybrid_asym_algo) &&
             (cached_key_pair_info->desired_assoc_cert_slot_mask == desired_assoc_cert_slot_mask)) {
             if (operation == SPDM_SET_KEY_PAIR_INFO_ERASE_OPERATION) {
                 m_key_pair_info[key_pair_id - 1].current_key_usage = 0;
                 m_key_pair_info[key_pair_id - 1].current_asym_algo = 0;
                 m_key_pair_info[key_pair_id - 1].current_pqc_asym_algo = 0;
+                m_key_pair_info[key_pair_id - 1].current_hybrid_asym_algo = 0;
                 m_key_pair_info[key_pair_id - 1].assoc_cert_slot_mask = 0;
             } else if (operation == SPDM_SET_KEY_PAIR_INFO_GENERATE_OPERATION) {
                 m_key_pair_info[key_pair_id - 1].current_key_usage = desired_key_usage;
                 m_key_pair_info[key_pair_id - 1].current_asym_algo = desired_asym_algo;
                 m_key_pair_info[key_pair_id - 1].current_pqc_asym_algo = desired_pqc_asym_algo;
+                m_key_pair_info[key_pair_id - 1].current_hybrid_asym_algo =
+                    desired_hybrid_asym_algo;
                 m_key_pair_info[key_pair_id - 1].assoc_cert_slot_mask =
                     desired_assoc_cert_slot_mask;
             } else if (operation == SPDM_SET_KEY_PAIR_INFO_CHANGE_OPERATION) {
@@ -773,6 +777,10 @@ bool libspdm_write_key_pair_info(
                 }
                 if (desired_pqc_asym_algo != 0) {
                     m_key_pair_info[key_pair_id - 1].current_pqc_asym_algo = desired_pqc_asym_algo;
+                }
+                if (desired_hybrid_asym_algo != 0) {
+                    m_key_pair_info[key_pair_id - 1].current_hybrid_asym_algo =
+                        desired_hybrid_asym_algo;
                 }
                 m_key_pair_info[key_pair_id - 1].assoc_cert_slot_mask =
                     desired_assoc_cert_slot_mask;
@@ -797,6 +805,7 @@ bool libspdm_write_key_pair_info(
             current_key_pair_info.desired_key_usage = desired_key_usage;
             current_key_pair_info.desired_asym_algo = desired_asym_algo;
             current_key_pair_info.desired_pqc_asym_algo = desired_pqc_asym_algo;
+            current_key_pair_info.desired_hybrid_asym_algo = desired_hybrid_asym_algo;
             current_key_pair_info.desired_assoc_cert_slot_mask = desired_assoc_cert_slot_mask;
             /*device need reset this time: cache the last_set_key_pair_info_request */
             result = libspdm_cache_last_set_key_pair_info_request(
@@ -815,11 +824,14 @@ bool libspdm_write_key_pair_info(
             m_key_pair_info[key_pair_id - 1].current_key_usage = 0;
             m_key_pair_info[key_pair_id - 1].current_asym_algo = 0;
             m_key_pair_info[key_pair_id - 1].current_pqc_asym_algo = 0;
+            m_key_pair_info[key_pair_id - 1].current_hybrid_asym_algo = 0;
             m_key_pair_info[key_pair_id - 1].assoc_cert_slot_mask = 0;
         } else if (operation == SPDM_SET_KEY_PAIR_INFO_GENERATE_OPERATION) {
             m_key_pair_info[key_pair_id - 1].current_key_usage = desired_key_usage;
             m_key_pair_info[key_pair_id - 1].current_asym_algo = desired_asym_algo;
             m_key_pair_info[key_pair_id - 1].current_pqc_asym_algo = desired_pqc_asym_algo;
+            m_key_pair_info[key_pair_id - 1].current_hybrid_asym_algo =
+                desired_hybrid_asym_algo;
             m_key_pair_info[key_pair_id - 1].assoc_cert_slot_mask = desired_assoc_cert_slot_mask;
         } else if (operation == SPDM_SET_KEY_PAIR_INFO_CHANGE_OPERATION) {
             if (desired_key_usage != 0) {
@@ -831,6 +843,10 @@ bool libspdm_write_key_pair_info(
             if (desired_pqc_asym_algo != 0) {
                 m_key_pair_info[key_pair_id - 1].current_pqc_asym_algo = desired_pqc_asym_algo;
             }
+            if (desired_hybrid_asym_algo != 0) {
+                m_key_pair_info[key_pair_id - 1].current_hybrid_asym_algo =
+                    desired_hybrid_asym_algo;
+            }
             m_key_pair_info[key_pair_id - 1].assoc_cert_slot_mask = desired_assoc_cert_slot_mask;
         } else {
             return false;
@@ -838,5 +854,38 @@ bool libspdm_write_key_pair_info(
 
         return true;
     }
+}
+bool libspdm_write_key_pair_info(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t key_pair_id,
+    uint8_t operation,
+    uint16_t desired_key_usage,
+    uint32_t desired_asym_algo,
+    uint32_t desired_pqc_asym_algo,
+    uint8_t desired_assoc_cert_slot_mask,
+    bool *need_reset)
+{
+    return libspdm_write_key_pair_info_all(key_pair_id, operation, desired_key_usage,
+                                           desired_asym_algo, desired_pqc_asym_algo, 0,
+                                           desired_assoc_cert_slot_mask, need_reset);
+}
+
+bool libspdm_write_key_pair_info_hybrid(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t key_pair_id,
+    uint8_t operation,
+    uint16_t desired_key_usage,
+    uint32_t desired_asym_algo,
+    uint32_t desired_pqc_asym_algo,
+    uint32_t desired_hybrid_asym_algo,
+    uint8_t desired_assoc_cert_slot_mask,
+    bool *need_reset)
+{
+    return libspdm_write_key_pair_info_all(key_pair_id, operation, desired_key_usage,
+                                           desired_asym_algo, desired_pqc_asym_algo,
+                                           desired_hybrid_asym_algo,
+                                           desired_assoc_cert_slot_mask, need_reset);
 }
 #endif /* #if LIBSPDM_ENABLE_CAPABILITY_SET_KEY_PAIR_INFO_CAP */
