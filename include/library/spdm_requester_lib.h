@@ -604,6 +604,34 @@ libspdm_return_t libspdm_set_key_pair_info(void *spdm_context, const uint32_t *s
                                            uint32_t desired_pqc_asym_algo,
                                            uint8_t desired_assoc_cert_slot_mask
                                            );
+
+/**
+ * This function is the same as libspdm_set_key_pair_info, and it also sends the desired hybrid
+ * asymmetric algorithm of SPDM 1.5.
+ *
+ * @param  spdm_context                 A pointer to the SPDM context.
+ * @param  session_id                   Indicates if it is a secured message protected via SPDM session.
+ *                                      If session_id is NULL, it is a normal message.
+ *                                      If session_id is not NULL, it is a secured message.
+ * @param  key_pair_id                  Indicate which key pair ID's information to set.
+ * @param  operation                    Set key pair info operation: change/erase/generate.
+ * @param  desired_key_usage            Indicate the desired key usage for the requested key pair ID.
+ * @param  desired_asym_algo            Indicate the desired asymmetric algorithm for the requested key pair ID.
+ * @param  desired_pqc_asym_algo        Indicate the desired PQC asymmetric algorithm for the requested key pair ID.
+ * @param  desired_hybrid_asym_algo     Indicate the desired hybrid asymmetric algorithm for the requested key pair ID,
+ *                                      in the SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_* encoding. It is not sent before SPDM 1.5.
+ *                                      No more than one of the desired algorithms can be set.
+ * @param  desired_assoc_cert_slot_mask Indicate the desired certificate slot association for the requested key pair ID.
+ **/
+libspdm_return_t libspdm_set_key_pair_info_hybrid(void *spdm_context, const uint32_t *session_id,
+                                                  uint8_t key_pair_id,
+                                                  uint8_t operation,
+                                                  uint16_t desired_key_usage,
+                                                  uint32_t desired_asym_algo,
+                                                  uint32_t desired_pqc_asym_algo,
+                                                  uint32_t desired_hybrid_asym_algo,
+                                                  uint8_t desired_assoc_cert_slot_mask
+                                                  );
 #endif /* LIBSPDM_ENABLE_CAPABILITY_SET_KEY_PAIR_INFO_CAP */
 
 #if (LIBSPDM_ENABLE_CAPABILITY_KEY_EX_CAP) || (LIBSPDM_ENABLE_CAPABILITY_PSK_CAP)

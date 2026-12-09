@@ -10,6 +10,10 @@
 
 #if LIBSPDM_ENABLE_CAPABILITY_SET_KEY_PAIR_INFO_CAP
 
+static uint8_t m_sent_request_code;
+static uint8_t m_sent_pqc_asym_algo_len;
+static uint32_t m_sent_hybrid_asym_algo;
+
 static libspdm_return_t send_message(
     void *spdm_context, size_t request_size, const void *request, uint64_t timeout)
 {
@@ -21,6 +25,24 @@ static libspdm_return_t send_message(
     case 0x2:
     case 0x3:
     case 0x4:
+        return LIBSPDM_STATUS_SUCCESS;
+    case 0x5: {
+        /* An SPDM 1.5 request has DesiredHybridAsymAlgo after DesiredPqcAsymAlgo. The SPDM
+         * message follows the transport header, so look for its header. */
+        const uint8_t *message;
+        size_t index;
+
+        m_sent_hybrid_asym_algo = 0;
+        for (index = 0; index + 22 <= request_size; index++) {
+            message = (const uint8_t *)request + index;
+            if ((message[0] == SPDM_MESSAGE_VERSION_15) && (message[1] == SPDM_SET_KEY_PAIR_INFO)) {
+                m_sent_request_code = message[1];
+                m_sent_pqc_asym_algo_len = message[13];
+                m_sent_hybrid_asym_algo = libspdm_read_uint32(message + 18);
+                break;
+            }
+        }
+    }
         return LIBSPDM_STATUS_SUCCESS;
     default:
         return LIBSPDM_STATUS_SEND_FAIL;
@@ -34,6 +56,27 @@ static libspdm_return_t receive_message(
 
     spdm_test_context = libspdm_get_test_context();
     switch (spdm_test_context->case_id) {
+
+    case 0x5: {
+        spdm_set_key_pair_info_ack_response_t *spdm_response;
+        size_t spdm_response_size;
+        size_t transport_header_size;
+
+        transport_header_size = LIBSPDM_TEST_TRANSPORT_HEADER_SIZE;
+        spdm_response = (void *)((uint8_t *)*response + transport_header_size);
+        spdm_response_size = sizeof(spdm_set_key_pair_info_ack_response_t);
+
+        spdm_response->header.spdm_version = SPDM_MESSAGE_VERSION_15;
+        spdm_response->header.request_response_code = SPDM_SET_KEY_PAIR_INFO_ACK;
+        spdm_response->header.param1 = 0;
+        spdm_response->header.param2 = 0;
+
+        libspdm_transport_test_encode_message(spdm_context, NULL, false,
+                                              false, spdm_response_size,
+                                              spdm_response, response_size,
+                                              response);
+    }
+        return LIBSPDM_STATUS_SUCCESS;
 
     case 0x1: {
         spdm_set_key_pair_info_ack_response_t *spdm_response;
@@ -291,6 +334,48 @@ static void req_set_key_pair_info_case4(void **state)
     assert_int_equal(status, LIBSPDM_STATUS_RESET_REQUIRED_PEER);
 }
 
+/**
+ * Test 5: SET_KEY_PAIR_INFO with a desired hybrid asymmetric algorithm in SPDM 1.5.
+ * Expected Behavior: the request ends with DesiredHybridAsymAlgo, and the request that has two
+ * desired algorithms is rejected with LIBSPDM_STATUS_INVALID_PARAMETER.
+ **/
+static void req_set_key_pair_info_case5(void **state)
+{
+    libspdm_return_t status;
+    libspdm_test_context_t *spdm_test_context;
+    libspdm_context_t *spdm_context;
+
+    spdm_test_context = *state;
+    spdm_context = spdm_test_context->spdm_context;
+    spdm_test_context->case_id = 0x5;
+    spdm_context->connection_info.version = SPDM_MESSAGE_VERSION_15 <<
+                                            SPDM_VERSION_NUMBER_SHIFT_BIT;
+    spdm_context->connection_info.connection_state = LIBSPDM_CONNECTION_STATE_NEGOTIATED;
+    spdm_context->connection_info.capability.flags |=
+        SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_SET_KEY_PAIR_INFO_CAP;
+
+    m_sent_request_code = 0;
+    m_sent_pqc_asym_algo_len = 0;
+    m_sent_hybrid_asym_algo = 0;
+    status = libspdm_set_key_pair_info_hybrid(
+        spdm_context, NULL, 1, SPDM_SET_KEY_PAIR_INFO_CHANGE_OPERATION,
+        SPDM_KEY_USAGE_BIT_MASK_KEY_EX_USE, 0, 0,
+        SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ED448, 0x02);
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+    /* header (4) + KeyPairID (1) + reserved (1) + DesiredKeyUsage (2) + DesiredAsymAlgo (4) +
+     * DesiredAssocCertSlotMask (1) + DesiredPqcAsymAlgoLen (1) + DesiredPqcAsymAlgo (4) +
+     * DesiredHybridAsymAlgo (4) */
+    assert_int_equal(m_sent_request_code, SPDM_SET_KEY_PAIR_INFO);
+    assert_int_equal(m_sent_pqc_asym_algo_len, sizeof(uint32_t));
+    assert_int_equal(m_sent_hybrid_asym_algo, SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ED448);
+
+    status = libspdm_set_key_pair_info_hybrid(
+        spdm_context, NULL, 1, SPDM_SET_KEY_PAIR_INFO_CHANGE_OPERATION,
+        SPDM_KEY_USAGE_BIT_MASK_KEY_EX_USE, SPDM_KEY_PAIR_ASYM_ALGO_CAP_ECC384, 0,
+        SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ED448, 0x02);
+    assert_int_equal(status, LIBSPDM_STATUS_INVALID_PARAMETER);
+}
+
 int libspdm_req_set_key_pair_info_test(void)
 {
     const struct CMUnitTest test_cases[] = {
@@ -302,6 +387,8 @@ int libspdm_req_set_key_pair_info_test(void)
         cmocka_unit_test(req_set_key_pair_info_case3),
         /* Successful response with reset required error code */
         cmocka_unit_test(req_set_key_pair_info_case4),
+        /* SPDM 1.5 request with a desired hybrid asymmetric algorithm */
+        cmocka_unit_test(req_set_key_pair_info_case5),
     };
 
     libspdm_test_context_t test_context = {
