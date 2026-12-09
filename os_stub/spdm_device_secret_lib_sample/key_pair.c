@@ -27,12 +27,28 @@
         SPDM_KEY_PAIR_PQC_ASYM_ALGO_CAP_ML_DSA_65 | \
         SPDM_KEY_PAIR_PQC_ASYM_ALGO_CAP_ML_DSA_87)
 
-/* All of the algorithms supported below encode to 21 bytes or fewer (the ECP256 and SM2
- * AlgorithmIdentifiers are currently the longest). If a new key/algorithm is added to
- * libspdm_init_key_pair_info() with a longer AlgorithmIdentifier, the
- * _Static_assert checks there will fail to build until this value is updated.
+#define LIBSPDM_SUPPORTED_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MASK ( \
+        (((LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+          (LIBSPDM_ECDSA_P384_SUPPORT)) ? \
+         SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ECDSA_P384 : 0) | \
+        (((LIBSPDM_HYBRID_MLDSA87_ED448_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+          (LIBSPDM_EDDSA_ED448_SUPPORT)) ? \
+         SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ED448 : 0) | \
+        (((LIBSPDM_HYBRID_MLDSA87_RSA3072_PSS_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+          (LIBSPDM_RSA_PSS_3072_SUPPORT)) ? \
+         SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_RSA3072_PSS : 0) | \
+        (((LIBSPDM_HYBRID_MLDSA87_RSA4096_PSS_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+          (LIBSPDM_RSA_PSS_4096_SUPPORT)) ? \
+         SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_RSA4096_PSS : 0))
+
+/* All of the single algorithms supported below encode to 21 bytes or fewer (the ECP256 and SM2
+ * AlgorithmIdentifiers are currently the longest). A hybrid key pair has the AlgorithmIdentifier of
+ * the PQC key followed by that of the traditional key, which are 31 bytes at most (ML-DSA-87 and
+ * ECDSA-P384). If a new key/algorithm is added to libspdm_init_key_pair_info() with a longer
+ * AlgorithmIdentifier, the _Static_assert checks there will fail to build until this value is
+ * updated.
  */
-#define LIBSPDM_SAMPLE_MAX_PUBLIC_KEY_INFO_LEN 21
+#define LIBSPDM_SAMPLE_MAX_PUBLIC_KEY_INFO_LEN 31
 
 typedef struct {
     uint16_t capabilities;
@@ -42,20 +58,49 @@ typedef struct {
     uint32_t current_asym_algo;
     uint32_t pqc_asym_algo_capabilities;
     uint32_t current_pqc_asym_algo;
+    uint32_t hybrid_asym_algo_capabilities;
+    uint32_t current_hybrid_asym_algo;
     uint16_t public_key_info_len;
     uint8_t assoc_cert_slot_mask;
     uint8_t public_key_info[LIBSPDM_SAMPLE_MAX_PUBLIC_KEY_INFO_LEN];
 } libspdm_key_pair_info_t;
 
-/* Up to (9 traditional + 3 ML-DSA) PRIMARY key pairs, each backing slots 0 and 1, plus one
- * SECONDARY key pair per algorithm backing slot 4 (the multi-key example) -- hence x2. */
+/* Up to (9 traditional + 3 ML-DSA + 4 hybrid) PRIMARY key pairs, each backing slots 0 and 1, plus
+ * one SECONDARY key pair per algorithm backing slot 4 (the multi-key example) -- hence x2. */
 #ifndef LIBSPDM_MAX_KEY_PAIR_COUNT
-#define LIBSPDM_MAX_KEY_PAIR_COUNT ((9 + 3) * 2)
+#define LIBSPDM_MAX_KEY_PAIR_COUNT ((9 + 3 + 4) * 2)
 #endif
 
 libspdm_key_pair_info_t m_key_pair_info[LIBSPDM_MAX_KEY_PAIR_COUNT];
 
 uint8_t m_total_key_pair_count = 0;
+
+#if (LIBSPDM_HYBRID_MLDSA_ECDSA_SUPPORT) || (LIBSPDM_HYBRID_MLDSA_EDDSA_SUPPORT) || \
+    (LIBSPDM_HYBRID_MLDSA_RSA_PSS_SUPPORT)
+/* A hybrid key pair is two key pairs, so its PublicKeyInfo is the AlgorithmIdentifier of the PQC key
+ * followed by that of the traditional key. */
+static void libspdm_init_hybrid_key_pair_info(uint8_t index, uint32_t hybrid_asym_algo,
+                                              const uint8_t *pqc_key_info, size_t pqc_key_info_len,
+                                              const uint8_t *base_key_info,
+                                              size_t base_key_info_len)
+{
+    m_key_pair_info[index].capabilities = SPDM_KEY_PAIR_CAP_MASK;
+    m_key_pair_info[index].key_usage_capabilities = SPDM_KEY_USAGE_BIT_MASK_KEY_EX_USE;
+    m_key_pair_info[index].current_key_usage = SPDM_KEY_USAGE_BIT_MASK_KEY_EX_USE;
+    m_key_pair_info[index].asym_algo_capabilities = LIBSPDM_SUPPORTED_KEY_PAIR_ASYM_ALGO_CAP_MASK;
+    m_key_pair_info[index].pqc_asym_algo_capabilities =
+        LIBSPDM_SUPPORTED_KEY_PAIR_PQC_ASYM_ALGO_CAP_MASK;
+    m_key_pair_info[index].assoc_cert_slot_mask = 0x03;
+    m_key_pair_info[index].current_asym_algo = 0;
+    m_key_pair_info[index].current_pqc_asym_algo = 0;
+    m_key_pair_info[index].current_hybrid_asym_algo = hybrid_asym_algo;
+    m_key_pair_info[index].public_key_info_len = (uint16_t)(pqc_key_info_len + base_key_info_len);
+    libspdm_copy_mem(m_key_pair_info[index].public_key_info, pqc_key_info_len,
+                     pqc_key_info, pqc_key_info_len);
+    libspdm_copy_mem(m_key_pair_info[index].public_key_info + pqc_key_info_len, base_key_info_len,
+                     base_key_info, base_key_info_len);
+}
+#endif
 
 void libspdm_init_key_pair_info() {
 #if (LIBSPDM_RSA_SSA_SUPPORT || LIBSPDM_RSA_PSS_SUPPORT)
@@ -335,6 +380,51 @@ void libspdm_init_key_pair_info() {
     index++;
 #endif
 
+#if (LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+    (LIBSPDM_ECDSA_P384_SUPPORT)
+    /*key_pair_id 13 (hybrid ML-DSA-87 + ECDSA-P384)*/
+    libspdm_init_hybrid_key_pair_info(index, SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ECDSA_P384,
+                                      public_key_info_mldsa87, sizeof(public_key_info_mldsa87),
+                                      public_key_info_ecp384, sizeof(public_key_info_ecp384));
+    index++;
+#endif
+
+#if (LIBSPDM_HYBRID_MLDSA87_ED448_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+    (LIBSPDM_EDDSA_ED448_SUPPORT)
+    /*key_pair_id 14 (hybrid ML-DSA-87 + Ed448)*/
+    libspdm_init_hybrid_key_pair_info(index, SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ED448,
+                                      public_key_info_mldsa87, sizeof(public_key_info_mldsa87),
+                                      public_key_info_ed448, sizeof(public_key_info_ed448));
+    index++;
+#endif
+
+#if (LIBSPDM_HYBRID_MLDSA87_RSA3072_PSS_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+    (LIBSPDM_RSA_PSS_3072_SUPPORT)
+    /*key_pair_id 15 (hybrid ML-DSA-87 + RSA-3072-PSS)*/
+    libspdm_init_hybrid_key_pair_info(index, SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_RSA3072_PSS,
+                                      public_key_info_mldsa87, sizeof(public_key_info_mldsa87),
+                                      public_key_info_rsa, sizeof(public_key_info_rsa));
+    index++;
+#endif
+
+#if (LIBSPDM_HYBRID_MLDSA87_RSA4096_PSS_SUPPORT) && (LIBSPDM_ML_DSA_87_SUPPORT) && \
+    (LIBSPDM_RSA_PSS_4096_SUPPORT)
+    /*key_pair_id 16 (hybrid ML-DSA-87 + RSA-4096-PSS)*/
+    libspdm_init_hybrid_key_pair_info(index, SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_RSA4096_PSS,
+                                      public_key_info_mldsa87, sizeof(public_key_info_mldsa87),
+                                      public_key_info_rsa, sizeof(public_key_info_rsa));
+    index++;
+#endif
+
+    /* Every key pair supports the hybrid asymmetric algorithms that are enabled. */
+    {
+        uint8_t i;
+        for (i = 0; i < index; i++) {
+            m_key_pair_info[i].hybrid_asym_algo_capabilities =
+                LIBSPDM_SUPPORTED_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MASK;
+        }
+    }
+
     /* Multi-key example: for EACH primary key pair above (one per supported algorithm, backing
      * slots 0 and 1), append a SECONDARY key pair of the SAME algorithm that backs slot 4
      * (bundle_responder.certchain4.der / end_responder4.key). This shows two key pairs of one
@@ -395,16 +485,18 @@ static uint32_t libspdm_base_asym_algo_to_key_pair_cap(uint32_t base_asym_algo)
 }
 
 /* Return the device-global KeyPairID (1..TotalKeyPairs) for the key pair that backs (slot_id) under
- * the connection's negotiated algorithm. The PQC bitmap (Table 114) uses the same encoding for both
- * NEGOTIATE_ALGORITHMS and KEY_PAIR_INFO, so it is matched directly; the traditional algorithm is
- * converted to the key-pair capability encoding first.
+ * the connection's negotiated algorithm, which is the hybrid asymmetric algorithm if
+ * hybrid_asym_algo is not 0, else the PQC asymmetric algorithm if pqc_asym_algo is not 0, else the
+ * traditional asymmetric algorithm. The hybrid and PQC bitmaps (Table 114 and 122) use the same
+ * encoding for both NEGOTIATE_ALGORITHMS and KEY_PAIR_INFO, so they are matched directly; the
+ * traditional algorithm is converted to the key-pair capability encoding first.
  *
  * This is how the emu and the signing path obtain a REAL, algorithm-matched, contiguous KeyPairID
  * (per DSP0274, KeyPairIDs are 1..TotalKeyPairs without gaps and each has one fixed algorithm) --
  * the primary key pair of the negotiated algorithm backs slots 0/1 and its secondary backs slot 4.
  * Returns 0 if no matching key pair exists. */
-uint8_t libspdm_get_key_pair_id_by_slot(uint32_t base_asym_algo, uint32_t pqc_asym_algo,
-                                        uint8_t slot_id)
+uint8_t libspdm_get_key_pair_id_by_slot_hybrid(uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+                                               uint32_t hybrid_asym_algo, uint8_t slot_id)
 {
     uint8_t index;
     uint32_t key_pair_asym_algo;
@@ -419,6 +511,10 @@ uint8_t libspdm_get_key_pair_id_by_slot(uint32_t base_asym_algo, uint32_t pqc_as
         if ((m_key_pair_info[index].assoc_cert_slot_mask & (1 << slot_id)) == 0) {
             continue;
         }
+        if ((hybrid_asym_algo != 0) &&
+            (m_key_pair_info[index].current_hybrid_asym_algo == hybrid_asym_algo)) {
+            return (uint8_t)(index + 1);
+        }
         if ((pqc_asym_algo != 0) &&
             (m_key_pair_info[index].current_pqc_asym_algo == pqc_asym_algo)) {
             return (uint8_t)(index + 1);
@@ -429,6 +525,12 @@ uint8_t libspdm_get_key_pair_id_by_slot(uint32_t base_asym_algo, uint32_t pqc_as
         }
     }
     return 0;
+}
+
+uint8_t libspdm_get_key_pair_id_by_slot(uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+                                        uint8_t slot_id)
+{
+    return libspdm_get_key_pair_id_by_slot_hybrid(base_asym_algo, pqc_asym_algo, 0, slot_id);
 }
 
 /* Return true if the key pair of key_pair_id backs slot_id. A hybrid algorithm has the KeyPairID of
@@ -469,9 +571,7 @@ bool libspdm_is_key_pair_assoc_with_slot(uint8_t key_pair_id, uint8_t slot_id)
  * @retval true  get key pair info successfully.
  * @retval false get key pair info failed.
  **/
-bool libspdm_read_key_pair_info(
-    void *spdm_context,
-    const uint32_t *session_id,
+static bool libspdm_read_key_pair_info_all(
     uint8_t key_pair_id,
     uint8_t *total_key_pairs,
     uint16_t *capabilities,
@@ -481,6 +581,8 @@ bool libspdm_read_key_pair_info(
     uint32_t *current_asym_algo,
     uint32_t *pqc_asym_algo_capabilities,
     uint32_t *current_pqc_asym_algo,
+    uint32_t *hybrid_asym_algo_capabilities,
+    uint32_t *current_hybrid_asym_algo,
     uint8_t *assoc_cert_slot_mask,
     uint16_t *public_key_info_len,
     uint8_t *public_key_info)
@@ -510,6 +612,13 @@ bool libspdm_read_key_pair_info(
     if (current_pqc_asym_algo != NULL) {
         *current_pqc_asym_algo = m_key_pair_info[key_pair_id - 1].current_pqc_asym_algo;
     }
+    if (hybrid_asym_algo_capabilities != NULL) {
+        *hybrid_asym_algo_capabilities =
+            m_key_pair_info[key_pair_id - 1].hybrid_asym_algo_capabilities;
+    }
+    if (current_hybrid_asym_algo != NULL) {
+        *current_hybrid_asym_algo = m_key_pair_info[key_pair_id - 1].current_hybrid_asym_algo;
+    }
     *assoc_cert_slot_mask = m_key_pair_info[key_pair_id - 1].assoc_cert_slot_mask;
 
     if (public_key_info_len != NULL) {
@@ -521,6 +630,54 @@ bool libspdm_read_key_pair_info(
     }
 
     return true;
+}
+
+bool libspdm_read_key_pair_info(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t key_pair_id,
+    uint8_t *total_key_pairs,
+    uint16_t *capabilities,
+    uint16_t *key_usage_capabilities,
+    uint16_t *current_key_usage,
+    uint32_t *asym_algo_capabilities,
+    uint32_t *current_asym_algo,
+    uint32_t *pqc_asym_algo_capabilities,
+    uint32_t *current_pqc_asym_algo,
+    uint8_t *assoc_cert_slot_mask,
+    uint16_t *public_key_info_len,
+    uint8_t *public_key_info)
+{
+    return libspdm_read_key_pair_info_all(
+        key_pair_id, total_key_pairs, capabilities, key_usage_capabilities, current_key_usage,
+        asym_algo_capabilities, current_asym_algo, pqc_asym_algo_capabilities,
+        current_pqc_asym_algo, NULL, NULL, assoc_cert_slot_mask, public_key_info_len,
+        public_key_info);
+}
+
+bool libspdm_read_key_pair_info_hybrid(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t key_pair_id,
+    uint8_t *total_key_pairs,
+    uint16_t *capabilities,
+    uint16_t *key_usage_capabilities,
+    uint16_t *current_key_usage,
+    uint32_t *asym_algo_capabilities,
+    uint32_t *current_asym_algo,
+    uint32_t *pqc_asym_algo_capabilities,
+    uint32_t *current_pqc_asym_algo,
+    uint32_t *hybrid_asym_algo_capabilities,
+    uint32_t *current_hybrid_asym_algo,
+    uint8_t *assoc_cert_slot_mask,
+    uint16_t *public_key_info_len,
+    uint8_t *public_key_info)
+{
+    return libspdm_read_key_pair_info_all(
+        key_pair_id, total_key_pairs, capabilities, key_usage_capabilities, current_key_usage,
+        asym_algo_capabilities, current_asym_algo, pqc_asym_algo_capabilities,
+        current_pqc_asym_algo, hybrid_asym_algo_capabilities, current_hybrid_asym_algo,
+        assoc_cert_slot_mask, public_key_info_len, public_key_info);
 }
 #endif /* LIBSPDM_ENABLE_CAPABILITY_GET_KEY_PAIR_INFO_CAP */
 

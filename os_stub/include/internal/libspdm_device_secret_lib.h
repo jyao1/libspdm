@@ -278,6 +278,11 @@ bool libspdm_get_requester_pqc_private_key_from_raw_data(uint32_t req_pqc_asym_a
 uint8_t libspdm_get_key_pair_id_by_slot(uint32_t base_asym_algo, uint32_t pqc_asym_algo,
                                         uint8_t slot_id);
 
+/* Same as libspdm_get_key_pair_id_by_slot, and it also resolves the key pair of a hybrid asymmetric
+ * algorithm (a SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_* value), if hybrid_asym_algo is not 0. */
+uint8_t libspdm_get_key_pair_id_by_slot_hybrid(uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+                                               uint32_t hybrid_asym_algo, uint8_t slot_id);
+
 /* Return true if the key pair of key_pair_id backs slot_id, whatever its algorithm is. */
 bool libspdm_is_key_pair_assoc_with_slot(uint8_t key_pair_id, uint8_t slot_id);
 #endif

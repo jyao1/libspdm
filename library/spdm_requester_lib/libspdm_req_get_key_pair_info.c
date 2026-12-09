@@ -25,6 +25,8 @@ typedef struct {
     uint32_t pqc_asym_algo_capabilities;
     uint8_t current_pqc_asym_algo_len;
     uint32_t current_pqc_asym_algo;
+    uint32_t hybrid_asym_algo_capabilities;
+    uint32_t current_hybrid_asym_algo;
 } libspdm_key_pair_info_response_max_t;
 #pragma pack()
 
@@ -45,6 +47,8 @@ static libspdm_return_t libspdm_try_get_key_pair_info(libspdm_context_t *spdm_co
                                                       uint32_t *current_asym_algo,
                                                       uint32_t *pqc_asym_algo_capabilities,
                                                       uint32_t *current_pqc_asym_algo,
+                                                      uint32_t *hybrid_asym_algo_capabilities,
+                                                      uint32_t *current_hybrid_asym_algo,
                                                       uint8_t *assoc_cert_slot_mask,
                                                       uint16_t *public_key_info_len,
                                                       void *public_key_info
@@ -67,6 +71,9 @@ static libspdm_return_t libspdm_try_get_key_pair_info(libspdm_context_t *spdm_co
     uint8_t *ptr;
     uint32_t rsp_pqc_asym_algo_capabilities;
     uint32_t rsp_current_pqc_asym_algo;
+    uint32_t rsp_hybrid_asym_algo_capabilities;
+    uint32_t rsp_current_hybrid_asym_algo;
+    size_t pqc_tail_end;
 
     /* -=[Check Parameters Phase]=- */
     if (libspdm_get_connection_version(spdm_context) < SPDM_MESSAGE_VERSION_13) {
@@ -185,6 +192,8 @@ static libspdm_return_t libspdm_try_get_key_pair_info(libspdm_context_t *spdm_co
 
     rsp_pqc_asym_algo_capabilities = 0;
     rsp_current_pqc_asym_algo = 0;
+    rsp_hybrid_asym_algo_capabilities = 0;
+    rsp_current_hybrid_asym_algo = 0;
     if (spdm_response->header.spdm_version >= SPDM_MESSAGE_VERSION_14) {
         if (spdm_response_size < sizeof(spdm_key_pair_info_response_t) +
             spdm_response->public_key_info_len + sizeof(uint8_t)) {
@@ -221,6 +230,24 @@ static libspdm_return_t libspdm_try_get_key_pair_info(libspdm_context_t *spdm_co
 
         rsp_pqc_asym_algo_capabilities &= SPDM_KEY_PAIR_PQC_ASYM_ALGO_CAP_MASK;
         rsp_current_pqc_asym_algo &= SPDM_KEY_PAIR_PQC_ASYM_ALGO_CAP_MASK;
+
+        if (spdm_response->header.spdm_version >= SPDM_MESSAGE_VERSION_15) {
+            /* The SPDM 1.5 tail is HybridAsymAlgoCapabilities (4) + CurrentHybridAsymAlgo (4). */
+            pqc_tail_end = sizeof(spdm_key_pair_info_response_t) +
+                           spdm_response->public_key_info_len + sizeof(uint8_t) +
+                           pqc_asym_algo_cap_raw_len + sizeof(uint8_t) +
+                           current_pqc_asym_algo_raw_len;
+            if (spdm_response_size < pqc_tail_end + sizeof(uint32_t) + sizeof(uint32_t)) {
+                status = LIBSPDM_STATUS_INVALID_MSG_SIZE;
+                goto receive_done;
+            }
+            rsp_hybrid_asym_algo_capabilities =
+                libspdm_read_uint32((const uint8_t *)spdm_response + pqc_tail_end) &
+                SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MASK;
+            rsp_current_hybrid_asym_algo =
+                libspdm_read_uint32((const uint8_t *)spdm_response + pqc_tail_end +
+                                    sizeof(uint32_t)) & SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MASK;
+        }
     } else {
         spdm_response_size = sizeof(spdm_key_pair_info_response_t) + spdm_response->public_key_info_len;
     }
@@ -284,11 +311,27 @@ static libspdm_return_t libspdm_try_get_key_pair_info(libspdm_context_t *spdm_co
         goto receive_done;
     }
 
+    /* The total number of bits set in the current algorithms shall be no more than one. */
+    if (!libspdm_onehot0(rsp_current_hybrid_asym_algo) ||
+        ((rsp_hybrid_asym_algo_capabilities | rsp_current_hybrid_asym_algo) !=
+         rsp_hybrid_asym_algo_capabilities) ||
+        ((rsp_current_hybrid_asym_algo != 0) &&
+         ((*current_asym_algo != 0) || (rsp_current_pqc_asym_algo != 0)))) {
+        status = LIBSPDM_STATUS_INVALID_MSG_FIELD;
+        goto receive_done;
+    }
+
     if (pqc_asym_algo_capabilities != NULL) {
         *pqc_asym_algo_capabilities = rsp_pqc_asym_algo_capabilities;
     }
     if (current_pqc_asym_algo != NULL) {
         *current_pqc_asym_algo = rsp_current_pqc_asym_algo;
+    }
+    if (hybrid_asym_algo_capabilities != NULL) {
+        *hybrid_asym_algo_capabilities = rsp_hybrid_asym_algo_capabilities;
+    }
+    if (current_hybrid_asym_algo != NULL) {
+        *current_hybrid_asym_algo = rsp_current_hybrid_asym_algo;
     }
 
     *assoc_cert_slot_mask = spdm_response->assoc_cert_slot_mask;
@@ -324,19 +367,21 @@ receive_done:
     return status;
 }
 
-libspdm_return_t libspdm_get_key_pair_info(void *spdm_context, const uint32_t *session_id,
-                                           uint8_t key_pair_id, uint8_t *total_key_pairs,
-                                           uint16_t *capabilities,
-                                           uint16_t *key_usage_capabilities,
-                                           uint16_t *current_key_usage,
-                                           uint32_t *asym_algo_capabilities,
-                                           uint32_t *current_asym_algo,
-                                           uint32_t *pqc_asym_algo_capabilities,
-                                           uint32_t *current_pqc_asym_algo,
-                                           uint8_t *assoc_cert_slot_mask,
-                                           uint16_t *public_key_info_len,
-                                           void *public_key_info
-                                           )
+libspdm_return_t libspdm_get_key_pair_info_hybrid(void *spdm_context, const uint32_t *session_id,
+                                                  uint8_t key_pair_id, uint8_t *total_key_pairs,
+                                                  uint16_t *capabilities,
+                                                  uint16_t *key_usage_capabilities,
+                                                  uint16_t *current_key_usage,
+                                                  uint32_t *asym_algo_capabilities,
+                                                  uint32_t *current_asym_algo,
+                                                  uint32_t *pqc_asym_algo_capabilities,
+                                                  uint32_t *current_pqc_asym_algo,
+                                                  uint32_t *hybrid_asym_algo_capabilities,
+                                                  uint32_t *current_hybrid_asym_algo,
+                                                  uint8_t *assoc_cert_slot_mask,
+                                                  uint16_t *public_key_info_len,
+                                                  void *public_key_info
+                                                  )
 {
     libspdm_context_t *context;
     size_t retry;
@@ -353,6 +398,8 @@ libspdm_return_t libspdm_get_key_pair_info(void *spdm_context, const uint32_t *s
                                                key_usage_capabilities, current_key_usage,
                                                asym_algo_capabilities, current_asym_algo,
                                                pqc_asym_algo_capabilities, current_pqc_asym_algo,
+                                               hybrid_asym_algo_capabilities,
+                                               current_hybrid_asym_algo,
                                                assoc_cert_slot_mask, public_key_info_len,
                                                public_key_info);
         if (status != LIBSPDM_STATUS_BUSY_PEER) {
@@ -363,6 +410,29 @@ libspdm_return_t libspdm_get_key_pair_info(void *spdm_context, const uint32_t *s
     } while (retry-- != 0);
 
     return status;
+}
+
+libspdm_return_t libspdm_get_key_pair_info(void *spdm_context, const uint32_t *session_id,
+                                           uint8_t key_pair_id, uint8_t *total_key_pairs,
+                                           uint16_t *capabilities,
+                                           uint16_t *key_usage_capabilities,
+                                           uint16_t *current_key_usage,
+                                           uint32_t *asym_algo_capabilities,
+                                           uint32_t *current_asym_algo,
+                                           uint32_t *pqc_asym_algo_capabilities,
+                                           uint32_t *current_pqc_asym_algo,
+                                           uint8_t *assoc_cert_slot_mask,
+                                           uint16_t *public_key_info_len,
+                                           void *public_key_info
+                                           )
+{
+    return libspdm_get_key_pair_info_hybrid(spdm_context, session_id, key_pair_id,
+                                            total_key_pairs, capabilities,
+                                            key_usage_capabilities, current_key_usage,
+                                            asym_algo_capabilities, current_asym_algo,
+                                            pqc_asym_algo_capabilities, current_pqc_asym_algo,
+                                            NULL, NULL, assoc_cert_slot_mask,
+                                            public_key_info_len, public_key_info);
 }
 
 #endif /* LIBSPDM_ENABLE_CAPABILITY_GET_KEY_PAIR_INFO_CAP */

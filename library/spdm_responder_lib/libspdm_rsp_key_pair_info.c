@@ -27,6 +27,8 @@ libspdm_return_t libspdm_get_response_key_pair_info(libspdm_context_t *spdm_cont
     uint32_t current_asym_algo;
     uint32_t pqc_asym_algo_capabilities;
     uint32_t current_pqc_asym_algo;
+    uint32_t hybrid_asym_algo_capabilities;
+    uint32_t current_hybrid_asym_algo;
     uint8_t pqc_asym_algo_cap_len;
     uint8_t current_pqc_asym_algo_len;
     uint16_t public_key_info_len;
@@ -114,22 +116,48 @@ libspdm_return_t libspdm_get_response_key_pair_info(libspdm_context_t *spdm_cont
      * and then validate the range -- identical to the SET_KEY_PAIR_INFO_ACK handler. An invalid
      * key_pair_id (0 or > total_key_pairs) is INVALID_REQUEST; any other read failure is UNSPECIFIED. */
     total_key_pairs = 0;
+    hybrid_asym_algo_capabilities = 0;
+    current_hybrid_asym_algo = 0;
     public_key_info = (uint8_t*)response + sizeof(spdm_key_pair_info_response_t);
-    result = libspdm_read_key_pair_info(
-        spdm_context,
-        session_id,
-        key_pair_id,
-        &total_key_pairs,
-        &capabilities,
-        &key_usage_capabilities,
-        &current_key_usage,
-        &asym_algo_capabilities,
-        &current_asym_algo,
-        &pqc_asym_algo_capabilities,
-        &current_pqc_asym_algo,
-        &assoc_cert_slot_mask,
-        &public_key_info_len,
-        public_key_info);
+#if (LIBSPDM_HYBRID_MLDSA_ECDSA_SUPPORT) || (LIBSPDM_HYBRID_MLDSA_EDDSA_SUPPORT) || \
+    (LIBSPDM_HYBRID_MLDSA_RSA_PSS_SUPPORT)
+    if (spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_15) {
+        result = libspdm_read_key_pair_info_hybrid(
+            spdm_context,
+            session_id,
+            key_pair_id,
+            &total_key_pairs,
+            &capabilities,
+            &key_usage_capabilities,
+            &current_key_usage,
+            &asym_algo_capabilities,
+            &current_asym_algo,
+            &pqc_asym_algo_capabilities,
+            &current_pqc_asym_algo,
+            &hybrid_asym_algo_capabilities,
+            &current_hybrid_asym_algo,
+            &assoc_cert_slot_mask,
+            &public_key_info_len,
+            public_key_info);
+    } else
+#endif
+    {
+        result = libspdm_read_key_pair_info(
+            spdm_context,
+            session_id,
+            key_pair_id,
+            &total_key_pairs,
+            &capabilities,
+            &key_usage_capabilities,
+            &current_key_usage,
+            &asym_algo_capabilities,
+            &current_asym_algo,
+            &pqc_asym_algo_capabilities,
+            &current_pqc_asym_algo,
+            &assoc_cert_slot_mask,
+            &public_key_info_len,
+            public_key_info);
+    }
     if ((key_pair_id == 0) || (key_pair_id > total_key_pairs)) {
         return libspdm_generate_error_response(spdm_context,
                                                SPDM_ERROR_CODE_INVALID_REQUEST, 0,
@@ -152,12 +180,16 @@ libspdm_return_t libspdm_get_response_key_pair_info(libspdm_context_t *spdm_cont
     if (spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_14) {
         /* The SPDM 1.4 tail is PqcAsymAlgoCapLen (1) + PqcAsymAlgoCapabilities (4) +
          * CurrentPqcAsymAlgoLen (1) + CurrentPqcAsymAlgo (4) = 10 bytes. */
-        const size_t pqc_tail_size = sizeof(uint8_t) + sizeof(uint32_t) +
-                                     sizeof(uint8_t) + sizeof(uint32_t);
+        size_t tail_size = sizeof(uint8_t) + sizeof(uint32_t) +
+                           sizeof(uint8_t) + sizeof(uint32_t);
+        if (spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_15) {
+            /* The SPDM 1.5 tail adds HybridAsymAlgoCapabilities (4) + CurrentHybridAsymAlgo (4). */
+            tail_size += sizeof(uint32_t) + sizeof(uint32_t);
+        }
         LIBSPDM_ASSERT(*response_size >= sizeof(spdm_key_pair_info_response_t) +
-                       public_key_info_len + pqc_tail_size);
+                       public_key_info_len + tail_size);
         *response_size = sizeof(spdm_key_pair_info_response_t) + public_key_info_len +
-                         pqc_tail_size;
+                         tail_size;
     } else {
         LIBSPDM_ASSERT(*response_size >= sizeof(spdm_key_pair_info_response_t));
         *response_size = sizeof(spdm_key_pair_info_response_t) + public_key_info_len;
@@ -190,6 +222,15 @@ libspdm_return_t libspdm_get_response_key_pair_info(libspdm_context_t *spdm_cont
         ptr += sizeof(uint8_t);
         libspdm_write_uint32 (ptr, current_pqc_asym_algo);
         ptr += sizeof(uint32_t);
+
+        if (spdm_request->header.spdm_version >= SPDM_MESSAGE_VERSION_15) {
+            libspdm_write_uint32 (ptr, hybrid_asym_algo_capabilities &
+                                  SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MASK);
+            ptr += sizeof(uint32_t);
+            libspdm_write_uint32 (ptr, current_hybrid_asym_algo &
+                                  SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MASK);
+            ptr += sizeof(uint32_t);
+        }
     }
 
     return LIBSPDM_STATUS_SUCCESS;

@@ -446,6 +446,28 @@ bool libspdm_read_key_pair_info(
     *total_key_pairs = 0;
     return false;
 }
+
+bool libspdm_read_key_pair_info_hybrid(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t key_pair_id,
+    uint8_t *total_key_pairs,
+    uint16_t *capabilities,
+    uint16_t *key_usage_capabilities,
+    uint16_t *current_key_usage,
+    uint32_t *asym_algo_capabilities,
+    uint32_t *current_asym_algo,
+    uint32_t *pqc_asym_algo_capabilities,
+    uint32_t *current_pqc_asym_algo,
+    uint32_t *hybrid_asym_algo_capabilities,
+    uint32_t *current_hybrid_asym_algo,
+    uint8_t *assoc_cert_slot_mask,
+    uint16_t *public_key_info_len,
+    uint8_t *public_key_info)
+{
+    *total_key_pairs = 0;
+    return false;
+}
 #endif /* LIBSPDM_ENABLE_CAPABILITY_GET_KEY_PAIR_INFO_CAP */
 
 #if LIBSPDM_ENABLE_CAPABILITY_SET_KEY_PAIR_INFO_CAP

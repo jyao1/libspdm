@@ -73,6 +73,42 @@ extern bool libspdm_read_key_pair_info(
     uint8_t *assoc_cert_slot_mask,
     uint16_t *public_key_info_len,
     uint8_t *public_key_info);
+
+/**
+ * read the key pair info of the key_pair_id, with the hybrid asymmetric algorithm fields of SPDM
+ * 1.5.
+ *
+ * libspdm calls this function instead of libspdm_read_key_pair_info() for an SPDM 1.5 connection,
+ * if a hybrid asymmetric algorithm is supported. The other parameters are those of
+ * libspdm_read_key_pair_info(). The hybrid fields use the SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_*
+ * encoding of KEY_PAIR_INFO. The total number of bits set in current_asym_algo,
+ * current_pqc_asym_algo and current_hybrid_asym_algo shall be no more than one.
+ *
+ * @param  hybrid_asym_algo_capabilities  Indicate the hybrid asymmetric algorithms the Responder
+ *                                        supports for this key pair ID.
+ * @param  current_hybrid_asym_algo       Indicate the currently configured hybrid asymmetric
+ *                                        algorithm for this key pair ID.
+ *
+ * @retval true  get key pair info successfully.
+ * @retval false get key pair info failed. total_key_pairs shall still be set on this path.
+ **/
+extern bool libspdm_read_key_pair_info_hybrid(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t key_pair_id,
+    uint8_t *total_key_pairs,
+    uint16_t *capabilities,
+    uint16_t *key_usage_capabilities,
+    uint16_t *current_key_usage,
+    uint32_t *asym_algo_capabilities,
+    uint32_t *current_asym_algo,
+    uint32_t *pqc_asym_algo_capabilities,
+    uint32_t *current_pqc_asym_algo,
+    uint32_t *hybrid_asym_algo_capabilities,
+    uint32_t *current_hybrid_asym_algo,
+    uint8_t *assoc_cert_slot_mask,
+    uint16_t *public_key_info_len,
+    uint8_t *public_key_info);
 #endif /* LIBSPDM_ENABLE_CAPABILITY_GET_KEY_PAIR_INFO_CAP */
 
 #if LIBSPDM_ENABLE_CAPABILITY_SET_KEY_PAIR_INFO_CAP
