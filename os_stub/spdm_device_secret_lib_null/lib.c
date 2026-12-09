@@ -484,6 +484,21 @@ bool libspdm_write_key_pair_info(
 {
     return false;
 }
+
+bool libspdm_write_key_pair_info_hybrid(
+    void *spdm_context,
+    const uint32_t *session_id,
+    uint8_t key_pair_id,
+    uint8_t operation,
+    uint16_t desired_key_usage,
+    uint32_t desired_asym_algo,
+    uint32_t desired_pqc_asym_algo,
+    uint32_t desired_hybrid_asym_algo,
+    uint8_t desired_assoc_cert_slot_mask,
+    bool *need_reset)
+{
+    return false;
+}
 #endif /* #if LIBSPDM_ENABLE_CAPABILITY_SET_KEY_PAIR_INFO_CAP */
 
 #if LIBSPDM_ENABLE_CAPABILITY_ENDPOINT_INFO_CAP
