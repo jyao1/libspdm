@@ -77,7 +77,7 @@ bool libspdm_read_responder_private_key_ex(uint32_t base_asym_algo, uint8_t key_
      * multi-key connection) uses the default key: the lookup also returns 0 when no key pair
      * of the algorithm backs slot 4, as for SLH-DSA. */
     if ((key_pair_id == 0) ||
-        (key_pair_id != libspdm_get_key_pair_id_by_slot(base_asym_algo, 0, 4))) {
+        !libspdm_is_key_pair_assoc_with_slot(key_pair_id, 4)) {
         return libspdm_read_responder_private_key(base_asym_algo, data, size);
     }
 
@@ -183,7 +183,7 @@ bool libspdm_read_requester_private_key_ex(uint16_t req_base_asym_alg, uint8_t k
      * multi-key connection) uses the default key: the lookup also returns 0 when no key pair
      * of the algorithm backs slot 4, as for SLH-DSA. */
     if ((key_pair_id == 0) ||
-        (key_pair_id != libspdm_get_key_pair_id_by_slot(req_base_asym_alg, 0, 4))) {
+        !libspdm_is_key_pair_assoc_with_slot(key_pair_id, 4)) {
         return libspdm_read_requester_private_key(req_base_asym_alg, data, size);
     }
 

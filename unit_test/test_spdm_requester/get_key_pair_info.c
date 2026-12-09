@@ -31,6 +31,9 @@ static libspdm_return_t send_message(
     case 0x3:
     case 0x4:
     case 0x5:
+    case 0x6:
+    case 0x7:
+    case 0x8:
         return LIBSPDM_STATUS_SUCCESS;
     default:
         return LIBSPDM_STATUS_SEND_FAIL;
@@ -240,6 +243,62 @@ static libspdm_return_t receive_message(
         spdm_response->header.request_response_code = SPDM_KEY_PAIR_INFO;
         spdm_response->header.param1 = 0;
         spdm_response->header.param2 = 0;
+
+        libspdm_transport_test_encode_message(spdm_context, NULL, false,
+                                              false, spdm_response_size,
+                                              spdm_response, response_size,
+                                              response);
+    }
+        return LIBSPDM_STATUS_SUCCESS;
+
+    case 0x6:
+    case 0x7:
+    case 0x8: {
+        /* An SPDM 1.5 response. Case 0x7 has a current hybrid asymmetric algorithm that is not in
+         * the capabilities, and case 0x8 has no hybrid fields. */
+        spdm_key_pair_info_response_t *spdm_response;
+        size_t spdm_response_size;
+        size_t transport_header_size;
+        uint8_t *ptr;
+        uint8_t public_key_info_rsa2048[] = {0x30, 0x0D, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7,
+                                             0x0D, 0x01, 0x01, 0x01, 0x05, 0x00};
+
+        transport_header_size = LIBSPDM_TEST_TRANSPORT_HEADER_SIZE;
+        spdm_response = (void *)((uint8_t *)*response + transport_header_size);
+        libspdm_zero_mem(spdm_response, 256);
+
+        spdm_response->header.spdm_version = SPDM_MESSAGE_VERSION_15;
+        spdm_response->header.request_response_code = SPDM_KEY_PAIR_INFO;
+        spdm_response->total_key_pairs = 1;
+        spdm_response->key_pair_id = 1;
+        spdm_response->capabilities = SPDM_KEY_PAIR_CAP_GEN_KEY_CAP;
+        spdm_response->key_usage_capabilities = SPDM_KEY_USAGE_BIT_MASK_KEY_EX_USE;
+        spdm_response->current_key_usage = SPDM_KEY_USAGE_BIT_MASK_KEY_EX_USE;
+        spdm_response->asym_algo_capabilities = SPDM_KEY_PAIR_ASYM_ALGO_CAP_RSA2048;
+        spdm_response->current_asym_algo = 0;
+        spdm_response->public_key_info_len = (uint16_t)sizeof(public_key_info_rsa2048);
+        spdm_response->assoc_cert_slot_mask = 0x02;
+        libspdm_copy_mem((void *)(spdm_response + 1), sizeof(public_key_info_rsa2048),
+                         public_key_info_rsa2048, sizeof(public_key_info_rsa2048));
+
+        /* PqcAsymAlgoCapLen, PqcAsymAlgoCapabilities, CurrentPqcAsymAlgoLen, CurrentPqcAsymAlgo */
+        ptr = (uint8_t *)(spdm_response + 1) + sizeof(public_key_info_rsa2048);
+        *ptr = sizeof(uint32_t);
+        libspdm_write_uint32(ptr + 1, SPDM_KEY_PAIR_PQC_ASYM_ALGO_CAP_ML_DSA_87);
+        *(ptr + 5) = sizeof(uint32_t);
+        libspdm_write_uint32(ptr + 6, 0);
+        ptr += 10;
+        spdm_response_size = (size_t)(ptr - (uint8_t *)spdm_response);
+
+        if (spdm_test_context->case_id != 0x8) {
+            libspdm_write_uint32(ptr, SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ECDSA_P384 |
+                                 SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ED448);
+            libspdm_write_uint32(ptr + sizeof(uint32_t),
+                                 (spdm_test_context->case_id == 0x6) ?
+                                 SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ED448 :
+                                 SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_RSA3072_PSS);
+            spdm_response_size += sizeof(uint32_t) + sizeof(uint32_t);
+        }
 
         libspdm_transport_test_encode_message(spdm_context, NULL, false,
                                               false, spdm_response_size,
@@ -861,6 +920,85 @@ static void req_get_key_pair_info_case5(void **state)
     assert_int_equal(status, LIBSPDM_STATUS_BUFFER_TOO_SMALL);
 }
 
+/**
+ * Test 6: An SPDM 1.5 response with the hybrid asymmetric algorithm fields.
+ * Expected Behavior: get a LIBSPDM_STATUS_SUCCESS return code, and the hybrid capabilities and the
+ * current hybrid asymmetric algorithm are returned by libspdm_get_key_pair_info_hybrid.
+ * Case 7: the current hybrid asymmetric algorithm is not in the capabilities. Case 8: the response
+ * has no hybrid fields.
+ * Expected Behavior: LIBSPDM_STATUS_INVALID_MSG_FIELD for case 7 and LIBSPDM_STATUS_INVALID_MSG_SIZE
+ * for case 8.
+ **/
+static void req_get_key_pair_info_case6(void **state)
+{
+    libspdm_return_t status;
+    libspdm_test_context_t *spdm_test_context;
+    libspdm_context_t *spdm_context;
+    uint8_t case_id;
+
+    uint8_t total_key_pairs;
+    uint16_t capabilities;
+    uint16_t key_usage_capabilities;
+    uint16_t current_key_usage;
+    uint32_t asym_algo_capabilities;
+    uint32_t current_asym_algo;
+    uint32_t pqc_asym_algo_capabilities;
+    uint32_t current_pqc_asym_algo;
+    uint32_t hybrid_asym_algo_capabilities;
+    uint32_t current_hybrid_asym_algo;
+    uint16_t public_key_info_len;
+    uint8_t assoc_cert_slot_mask;
+    uint8_t public_key_info[SPDM_MAX_PUBLIC_KEY_INFO_LEN];
+
+    spdm_test_context = *state;
+    spdm_context = spdm_test_context->spdm_context;
+    spdm_context->connection_info.version = SPDM_MESSAGE_VERSION_15 <<
+                                            SPDM_VERSION_NUMBER_SHIFT_BIT;
+    spdm_context->connection_info.connection_state = LIBSPDM_CONNECTION_STATE_NEGOTIATED;
+    spdm_context->connection_info.capability.flags |=
+        SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_GET_KEY_PAIR_INFO_CAP |
+        SPDM_GET_CAPABILITIES_RESPONSE_FLAGS_SET_KEY_PAIR_INFO_CAP;
+
+    for (case_id = 0x6; case_id <= 0x8; case_id++) {
+        spdm_test_context->case_id = case_id;
+        public_key_info_len = SPDM_MAX_PUBLIC_KEY_INFO_LEN;
+        hybrid_asym_algo_capabilities = 0;
+        current_hybrid_asym_algo = 0;
+
+        status = libspdm_get_key_pair_info_hybrid(
+            spdm_context, NULL, 1, &total_key_pairs, &capabilities, &key_usage_capabilities,
+            &current_key_usage, &asym_algo_capabilities, &current_asym_algo,
+            &pqc_asym_algo_capabilities, &current_pqc_asym_algo,
+            &hybrid_asym_algo_capabilities, &current_hybrid_asym_algo,
+            &assoc_cert_slot_mask, &public_key_info_len, public_key_info);
+
+        if (case_id == 0x6) {
+            assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+            assert_int_equal(pqc_asym_algo_capabilities, SPDM_KEY_PAIR_PQC_ASYM_ALGO_CAP_ML_DSA_87);
+            assert_int_equal(current_pqc_asym_algo, 0);
+            assert_int_equal(hybrid_asym_algo_capabilities,
+                             SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ECDSA_P384 |
+                             SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ED448);
+            assert_int_equal(current_hybrid_asym_algo,
+                             SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ED448);
+        } else if (case_id == 0x7) {
+            assert_int_equal(status, LIBSPDM_STATUS_INVALID_MSG_FIELD);
+        } else {
+            assert_int_equal(status, LIBSPDM_STATUS_INVALID_MSG_SIZE);
+        }
+    }
+
+    /* The hybrid outputs are optional, and libspdm_get_key_pair_info does not return them. */
+    spdm_test_context->case_id = 0x6;
+    public_key_info_len = SPDM_MAX_PUBLIC_KEY_INFO_LEN;
+    status = libspdm_get_key_pair_info(
+        spdm_context, NULL, 1, &total_key_pairs, &capabilities, &key_usage_capabilities,
+        &current_key_usage, &asym_algo_capabilities, &current_asym_algo,
+        &pqc_asym_algo_capabilities, &current_pqc_asym_algo,
+        &assoc_cert_slot_mask, &public_key_info_len, public_key_info);
+    assert_int_equal(status, LIBSPDM_STATUS_SUCCESS);
+}
+
 int libspdm_req_get_key_pair_info_test(void)
 {
     const struct CMUnitTest test_cases[] = {
@@ -874,6 +1012,8 @@ int libspdm_req_get_key_pair_info_test(void)
         cmocka_unit_test(req_get_key_pair_info_case4),
         /* The Requester's PublicKeyInfo buffer is too small */
         cmocka_unit_test(req_get_key_pair_info_case5),
+        /* SPDM 1.5 hybrid asymmetric algorithm fields */
+        cmocka_unit_test(req_get_key_pair_info_case6),
     };
 
     libspdm_test_context_t test_context = {

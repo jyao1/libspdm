@@ -1727,6 +1727,17 @@ typedef struct {
         SPDM_KEY_PAIR_PQC_ASYM_ALGO_CAP_SLH_DSA_SHA2_256F | \
         SPDM_KEY_PAIR_PQC_ASYM_ALGO_CAP_SLH_DSA_SHAKE_256F)
 
+/* SPDM 1.5 hybrid asymmetric algorithm capabilities format of KEY_PAIR_INFO. */
+#define SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ECDSA_P384 0x00000001
+#define SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ED448 0x00000002
+#define SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_RSA3072_PSS 0x00000004
+#define SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_RSA4096_PSS 0x00000008
+#define SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MASK ( \
+        SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ECDSA_P384 | \
+        SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_ED448 | \
+        SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_RSA3072_PSS | \
+        SPDM_KEY_PAIR_HYBRID_ASYM_ALGO_CAP_MLDSA87_RSA4096_PSS)
+
 /**
  * The Max len of DER encoding of the AlgorithmIdentifier structure in an X.509 v3 certificate.
  * The RSA public key info len is 15.
@@ -1771,6 +1782,10 @@ typedef struct {
      * uint8_t pqc_asym_algo_capabilities[pqc_asym_algo_cap_len];
      * uint8_t current_pqc_asym_algo_len;
      * uint8_t current_pqc_asym_algo[current_pqc_asym_algo_len];
+     *
+     * Below is added in SPDM 1.5.
+     * uint32_t hybrid_asym_algo_capabilities;
+     * uint32_t current_hybrid_asym_algo;
      */
 } spdm_key_pair_info_response_t;
 

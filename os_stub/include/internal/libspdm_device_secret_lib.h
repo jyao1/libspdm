@@ -272,11 +272,14 @@ bool libspdm_get_requester_pqc_private_key_from_raw_data(uint32_t req_pqc_asym_a
 /* key pairs */
 #if LIBSPDM_ENABLE_CAPABILITY_GET_KEY_PAIR_INFO_CAP
 /* Resolve the device-global KeyPairID (1..TotalKeyPairs) that backs slot_id under the connection's
- * negotiated algorithm (pqc_asym_algo if non-zero, otherwise base_asym_algo). Slots 0/1 map to the
- * algorithm's primary key pair, slot 4 to its secondary (the multi-key example). Returns 0 if none
- * matches. */
+ * negotiated algorithm (hybrid_asym_algo if non-zero, else pqc_asym_algo if non-zero, otherwise
+ * base_asym_algo). Slots 0/1 map to the algorithm's primary key pair, slot 4 to its secondary (the
+ * multi-key example). Returns 0 if none matches. */
 uint8_t libspdm_get_key_pair_id_by_slot(uint32_t base_asym_algo, uint32_t pqc_asym_algo,
-                                        uint8_t slot_id);
+                                        uint32_t hybrid_asym_algo, uint8_t slot_id);
+
+/* Return true if the key pair of key_pair_id backs slot_id, whatever its algorithm is. */
+bool libspdm_is_key_pair_assoc_with_slot(uint8_t key_pair_id, uint8_t slot_id);
 #endif
 
 /* External*/
