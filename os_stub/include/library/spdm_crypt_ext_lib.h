@@ -8,6 +8,7 @@
 #define SPDM_CRYPT_EXT_LIB_H
 
 #include "hal/base.h"
+#include "library/spdm_crypt_lib.h"
 
 /**
  * Retrieve the Private key from the password-protected PEM key data.
@@ -123,6 +124,50 @@ bool libspdm_req_pqc_asym_get_private_key_from_pem(uint32_t req_pqc_asym_alg,
  * @return asym NID
  **/
 size_t libspdm_get_pqc_aysm_nid(uint32_t pqc_asym_algo);
+
+/**
+ * Retrieve the Private key from the password-protected PEM key data of a hybrid asymmetric
+ * algorithm. The PEM data is the PEM of the PQC private key followed by the PEM of the traditional
+ * private key.
+ *
+ * @param  hybrid_asym_algo   SPDM hybrid_asym_algo
+ * @param  pem_data           Pointer to the PEM-encoded key data to be retrieved.
+ * @param  pem_size           Size of the PEM key data in bytes.
+ * @param  password           NULL-terminated passphrase used for encrypted PEM key data.
+ * @param  context            The hybrid asymmetric context, which holds the PQC context and the
+ *                            traditional context. Use libspdm_hybrid_asym_free() function to free
+ *                            the resource.
+ *
+ * @retval  true   Private key was retrieved successfully.
+ * @retval  false  Invalid PEM key data or incorrect password.
+ **/
+bool libspdm_hybrid_asym_get_private_key_from_pem(uint32_t hybrid_asym_algo,
+                                                  const uint8_t *pem_data,
+                                                  size_t pem_size,
+                                                  const char *password,
+                                                  libspdm_hybrid_asym_context_t *context);
+
+/**
+ * Retrieve the Private key from the password-protected PEM key data of a hybrid asymmetric
+ * algorithm. The PEM data is the PEM of the PQC private key followed by the PEM of the traditional
+ * private key.
+ *
+ * @param  req_hybrid_asym_alg   SPDM req_hybrid_asym_alg
+ * @param  pem_data              Pointer to the PEM-encoded key data to be retrieved.
+ * @param  pem_size              Size of the PEM key data in bytes.
+ * @param  password              NULL-terminated passphrase used for encrypted PEM key data.
+ * @param  context               The hybrid asymmetric context, which holds the PQC context and
+ *                               the traditional context. Use libspdm_req_hybrid_asym_free()
+ *                               function to free the resource.
+ *
+ * @retval  true   Private key was retrieved successfully.
+ * @retval  false  Invalid PEM key data or incorrect password.
+ **/
+bool libspdm_req_hybrid_asym_get_private_key_from_pem(uint32_t req_hybrid_asym_alg,
+                                                      const uint8_t *pem_data,
+                                                      size_t pem_size,
+                                                      const char *password,
+                                                      libspdm_hybrid_asym_context_t *context);
 
 /**
  * Computes the hash of a input data buffer, based upon the negotiated measurement hash algorithm.
