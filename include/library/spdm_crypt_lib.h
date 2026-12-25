@@ -129,28 +129,73 @@ extern "C" {
 #define LIBSPDM_MAX_PQC_ASYM_SIG_SIZE 1
 #endif
 
-#if (LIBSPDM_MAX_KEM_ENCAP_KEY_SIZE > LIBSPDM_MAX_DHE_KEY_SIZE)
-#define LIBSPDM_REQ_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_KEM_ENCAP_KEY_SIZE
+/* A hybrid key exchange has the ML-KEM-1024 data followed by the ECDH data. The sizes are of
+ * ML-KEM-1024 (1568-byte encapsulation key and cipher text, 32-byte shared secret) and of ECDH
+ * P-521 (132-byte public key, 66-byte shared secret) or P-384 (96 and 48 bytes). */
+#if (LIBSPDM_HYBRID_MLKEM1024_ECDHE_P521_SUPPORT)
+#define LIBSPDM_MAX_HYBRID_KEM_ENCAP_KEY_SIZE (1568 + 132)
+#define LIBSPDM_MAX_HYBRID_KEM_CT_SIZE (1568 + 132)
+#define LIBSPDM_MAX_HYBRID_KEM_SS_SIZE (32 + 66)
+#elif (LIBSPDM_HYBRID_MLKEM1024_ECDHE_P384_SUPPORT)
+#define LIBSPDM_MAX_HYBRID_KEM_ENCAP_KEY_SIZE (1568 + 96)
+#define LIBSPDM_MAX_HYBRID_KEM_CT_SIZE (1568 + 96)
+#define LIBSPDM_MAX_HYBRID_KEM_SS_SIZE (32 + 48)
 #else
-#define LIBSPDM_REQ_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_DHE_KEY_SIZE
+#define LIBSPDM_MAX_HYBRID_KEM_ENCAP_KEY_SIZE 1
+#define LIBSPDM_MAX_HYBRID_KEM_CT_SIZE 1
+#define LIBSPDM_MAX_HYBRID_KEM_SS_SIZE 1
+#endif
+
+/* A hybrid signature has the ML-DSA-87 signature (4627 bytes) followed by the traditional
+ * signature: RSA-4096 (512 bytes), RSA-3072 (384), Ed448 (114) or ECDSA P-384 (96). */
+#if (LIBSPDM_HYBRID_MLDSA87_RSA4096_PSS_SUPPORT)
+#define LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE (4627 + 512)
+#elif (LIBSPDM_HYBRID_MLDSA87_RSA3072_PSS_SUPPORT)
+#define LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE (4627 + 384)
+#elif (LIBSPDM_HYBRID_MLDSA87_ED448_SUPPORT)
+#define LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE (4627 + 57 * 2)
+#elif (LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT)
+#define LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE (4627 + 48 * 2)
+#else
+#define LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE 1
+#endif
+
+#if (LIBSPDM_MAX_KEM_ENCAP_KEY_SIZE > LIBSPDM_MAX_DHE_KEY_SIZE)
+#define LIBSPDM_MAX_NON_HYBRID_EXCHANGE_DATA_SIZE LIBSPDM_MAX_KEM_ENCAP_KEY_SIZE
+#else
+#define LIBSPDM_MAX_NON_HYBRID_EXCHANGE_DATA_SIZE LIBSPDM_MAX_DHE_KEY_SIZE
+#endif
+
+#if (LIBSPDM_MAX_HYBRID_KEM_ENCAP_KEY_SIZE > LIBSPDM_MAX_NON_HYBRID_EXCHANGE_DATA_SIZE)
+#define LIBSPDM_REQ_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_HYBRID_KEM_ENCAP_KEY_SIZE
+#else
+#define LIBSPDM_REQ_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_NON_HYBRID_EXCHANGE_DATA_SIZE
 #endif
 
 #if (LIBSPDM_MAX_KEM_CT_SIZE > LIBSPDM_MAX_DHE_KEY_SIZE)
-#define LIBSPDM_RSP_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_KEM_CT_SIZE
+#define LIBSPDM_MAX_NON_HYBRID_RSP_EXCHANGE_DATA_SIZE LIBSPDM_MAX_KEM_CT_SIZE
 #else
-#define LIBSPDM_RSP_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_DHE_KEY_SIZE
+#define LIBSPDM_MAX_NON_HYBRID_RSP_EXCHANGE_DATA_SIZE LIBSPDM_MAX_DHE_KEY_SIZE
+#endif
+
+#if (LIBSPDM_MAX_HYBRID_KEM_CT_SIZE > LIBSPDM_MAX_NON_HYBRID_RSP_EXCHANGE_DATA_SIZE)
+#define LIBSPDM_RSP_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_HYBRID_KEM_CT_SIZE
+#else
+#define LIBSPDM_RSP_EXCHANGE_DATA_MAX_SIZE LIBSPDM_MAX_NON_HYBRID_RSP_EXCHANGE_DATA_SIZE
 #endif
 
 #if (LIBSPDM_MAX_PQC_ASYM_SIG_SIZE > LIBSPDM_MAX_ASYM_SIG_SIZE)
-#define LIBSPDM_REQ_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_PQC_ASYM_SIG_SIZE
+#define LIBSPDM_MAX_NON_HYBRID_SIGNATURE_DATA_SIZE LIBSPDM_MAX_PQC_ASYM_SIG_SIZE
 #else
-#define LIBSPDM_REQ_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_ASYM_SIG_SIZE
+#define LIBSPDM_MAX_NON_HYBRID_SIGNATURE_DATA_SIZE LIBSPDM_MAX_ASYM_SIG_SIZE
 #endif
 
-#if (LIBSPDM_MAX_PQC_ASYM_SIG_SIZE > LIBSPDM_MAX_ASYM_SIG_SIZE)
-#define LIBSPDM_RSP_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_PQC_ASYM_SIG_SIZE
+#if (LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE > LIBSPDM_MAX_NON_HYBRID_SIGNATURE_DATA_SIZE)
+#define LIBSPDM_REQ_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE
+#define LIBSPDM_RSP_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_HYBRID_ASYM_SIG_SIZE
 #else
-#define LIBSPDM_RSP_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_ASYM_SIG_SIZE
+#define LIBSPDM_REQ_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_NON_HYBRID_SIGNATURE_DATA_SIZE
+#define LIBSPDM_RSP_SIGNATURE_DATA_MAX_SIZE LIBSPDM_MAX_NON_HYBRID_SIGNATURE_DATA_SIZE
 #endif
 
 /**
@@ -1043,6 +1088,58 @@ bool libspdm_x509_set_cert_certificate_check(
     bool is_requester, uint8_t cert_model);
 
 /**
+ * Certificate Check for SPDM leaf cert when get_cert command. It is a superset of
+ * libspdm_x509_certificate_check. If hybrid_asym_algo is not 0, the certificate data is the
+ * certificate of the PQC component of the hybrid asymmetric algorithm followed by the certificate
+ * of its traditional component, and base_asym_algo and pqc_asym_algo are ignored.
+ *
+ * @param[in]  spdm_version          One of SPDM_MESSAGE_VERSION_* macros.
+ * @param[in]  cert                  Pointer to the DER-encoded certificate data.
+ * @param[in]  cert_size             The size of certificate data in bytes.
+ * @param[in]  base_asym_algo        SPDM base_asym_algo
+ * @param[in]  pqc_asym_algo         SPDM pqc_asym_algo
+ * @param[in]  hybrid_asym_algo      SPDM hybrid_asym_algo
+ * @param[in]  base_hash_algo        SPDM base_hash_algo
+ * @param[in]  is_requester          Whether the certificate is a Requester certificate.
+ * @param[in]  cert_model            One of the SPDM_CERTIFICATE_INFO_CERT_MODEL_* macros.
+ *
+ * @retval  true   Success.
+ * @retval  false  Certificate is not valid.
+ **/
+bool libspdm_x509_certificate_check_hybrid(
+    uint8_t spdm_version,
+    const uint8_t *cert, size_t cert_size,
+    uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint32_t hybrid_asym_algo,
+    uint32_t base_hash_algo,
+    bool is_requester, uint8_t cert_model);
+
+/**
+ * Certificate Check for SPDM leaf cert when set_cert. It is a superset of
+ * libspdm_x509_set_cert_certificate_check. If hybrid_asym_algo is not 0, the certificate data is
+ * the certificate of the PQC component of the hybrid asymmetric algorithm followed by the
+ * certificate of its traditional component, and base_asym_algo and pqc_asym_algo are ignored.
+ *
+ * @param[in]  spdm_version          One of SPDM_MESSAGE_VERSION_* macros.
+ * @param[in]  cert                  Pointer to the DER-encoded certificate data.
+ * @param[in]  cert_size             The size of certificate data in bytes.
+ * @param[in]  base_asym_algo        SPDM base_asym_algo
+ * @param[in]  pqc_asym_algo         SPDM pqc_asym_algo
+ * @param[in]  hybrid_asym_algo      SPDM hybrid_asym_algo
+ * @param[in]  base_hash_algo        SPDM base_hash_algo
+ * @param[in]  is_requester          Whether the certificate is a Requester certificate.
+ * @param[in]  cert_model            One of the SPDM_CERTIFICATE_INFO_CERT_MODEL_* macros.
+ *
+ * @retval  true   Success.
+ * @retval  false  Certificate is not valid.
+ **/
+bool libspdm_x509_set_cert_certificate_check_hybrid(
+    uint8_t spdm_version,
+    const uint8_t *cert, size_t cert_size,
+    uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint32_t hybrid_asym_algo,
+    uint32_t base_hash_algo,
+    bool is_requester, uint8_t cert_model);
+
+/**
  * Returns whether the given certificate contains the SPDM hardware identity OID.
  *
  * The hardware identity OID should be present in the Device
@@ -1171,6 +1268,71 @@ bool libspdm_verify_certificate_chain_buffer(
     bool is_requester_cert, uint8_t cert_model);
 
 /**
+ * The context of a hybrid asymmetric algorithm. It is provided by the caller, because libspdm does
+ * not allocate memory. It holds the context of the PQC component and the context of the
+ * traditional component. The get_public_key functions fill it, and libspdm_hybrid_asym_free()
+ * releases the components and clears it.
+ **/
+typedef struct {
+    void *pqc_context;
+    void *base_context;
+} libspdm_hybrid_asym_context_t;
+
+/**
+ * This function verifies the integrity of certificate chain data without spdm_cert_chain_t header.
+ * It is a superset of libspdm_verify_cert_chain_data. If hybrid_asym_algo is not 0, the certificate
+ * chain data is the one of the PQC component of the hybrid asymmetric algorithm followed by the one
+ * of its traditional component, and base_asym_algo and pqc_asym_algo are ignored.
+ *
+ * @param  spdm_version          One of SPDM_MESSAGE_VERSION_* macros.
+ * @param  cert_chain_data       The certificate chain data without spdm_cert_chain_t header.
+ * @param  cert_chain_data_size  Size in bytes of the certificate chain data.
+ * @param  base_asym_algo        SPDM base_asym_algo
+ * @param  pqc_asym_algo         SPDM pqc_asym_algo
+ * @param  hybrid_asym_algo      SPDM hybrid_asym_algo
+ * @param  base_hash_algo        SPDM base_hash_algo
+ * @param  is_requester_cert     Is the function verifying requester or responder cert.
+ * @param  cert_model            One of the SPDM_CERTIFICATE_INFO_CERT_MODEL_* macros.
+ *
+ * @retval true  Certificate chain data integrity verification pass.
+ * @retval false Certificate chain data integrity verification fail.
+ **/
+bool libspdm_verify_cert_chain_data_hybrid(
+    uint8_t spdm_version,
+    uint8_t *cert_chain_data, size_t cert_chain_data_size,
+    uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint32_t hybrid_asym_algo,
+    uint32_t base_hash_algo,
+    bool is_requester_cert, uint8_t cert_model);
+
+/**
+ * This function verifies the integrity of certificate chain buffer including
+ * spdm_cert_chain_t header. It is a superset of libspdm_verify_certificate_chain_buffer. If
+ * hybrid_asym_algo is not 0, the certificate chain buffer is the one of the PQC component of the
+ * hybrid asymmetric algorithm followed by the one of its traditional component, and base_asym_algo
+ * and pqc_asym_algo are ignored.
+ *
+ * @param  spdm_version            One of SPDM_MESSAGE_VERSION_* macros.
+ * @param  base_hash_algo          SPDM base_hash_algo
+ * @param  base_asym_algo          SPDM base_asym_algo
+ * @param  pqc_asym_algo           SPDM pqc_asym_algo
+ * @param  hybrid_asym_algo        SPDM hybrid_asym_algo
+ * @param  cert_chain_buffer       The certificate chain buffer including spdm_cert_chain_t header.
+ * @param  cert_chain_buffer_size  Size in bytes of the certificate chain buffer.
+ * @param  is_requester_cert       Is the function verifying requester or responder cert.
+ * @param  cert_model              One of the SPDM_CERTIFICATE_INFO_CERT_MODEL_* macros.
+ *
+ * @retval true   Certificate chain buffer integrity verification pass.
+ * @retval false  Certificate chain buffer integrity verification fail.
+ **/
+bool libspdm_verify_certificate_chain_buffer_hybrid(
+    uint8_t spdm_version,
+    uint32_t base_hash_algo, uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+    uint32_t hybrid_asym_algo,
+    const void *cert_chain_buffer,
+    size_t cert_chain_buffer_size,
+    bool is_requester_cert, uint8_t cert_model);
+
+/**
  * Returns the length field of an SPDM certificate chain header.
  * The field is 2 bytes followed by 2 reserved bytes before SPDM 1.4, and 4 bytes from SPDM 1.4.
  *
@@ -1221,6 +1383,31 @@ bool libspdm_get_pqc_leaf_cert_public_key_from_cert_chain(uint32_t base_hash_alg
                                                           uint8_t *cert_chain_data,
                                                           size_t cert_chain_data_size,
                                                           void **public_key);
+
+/**
+ * Retrieve the asymmetric public keys from the leaf certificates of the two SPDM certificate
+ * chains of a hybrid asymmetric algorithm. The first chain uses the PQC algorithm and the second
+ * one uses the traditional algorithm.
+ *
+ * @param  spdm_version          One of SPDM_MESSAGE_VERSION_* macros.
+ * @param  base_hash_algo        SPDM base_hash_algo.
+ * @param  hybrid_asym_algo      SPDM hybrid_asym_algo or req_hybrid_asym_alg.
+ * @param  cert_chain_data       The two certificate chains, each with spdm_cert_chain_t header.
+ * @param  cert_chain_data_size  Size in bytes of the two certificate chains.
+ * @param  public_key            Pointer to the hybrid asymmetric context to fill with the public
+ *                               keys of the two chains. Use libspdm_hybrid_asym_free() function
+ *                               to release the resource.
+ *
+ * @retval  true   Both public keys were retrieved successfully.
+ * @retval  false  Fail to retrieve the public keys.
+ **/
+bool libspdm_get_hybrid_leaf_cert_public_key_from_cert_chain(uint8_t spdm_version,
+                                                             uint32_t base_hash_algo,
+                                                             uint32_t hybrid_asym_algo,
+                                                             uint8_t *cert_chain_data,
+                                                             size_t cert_chain_data_size,
+                                                             libspdm_hybrid_asym_context_t
+                                                             *public_key);
 
 /**
  * Verify req info format refer to PKCS#10.
@@ -1396,6 +1583,228 @@ bool libspdm_pqc_asym_sign_hash(
     void *context, const uint8_t *message_hash,
     size_t hash_size, uint8_t *signature,
     size_t *sig_size);
+
+/**
+ * This function returns the SPDM hybrid asymmetric signature size, which is the size of the PQC
+ * signature followed by the size of the traditional signature.
+ *
+ * @param  hybrid_asym_algo  SPDM hybrid_asym_algo
+ *
+ * @return SPDM hybrid asymmetric signature size, or 0 if it is not supported.
+ **/
+uint32_t libspdm_get_hybrid_asym_signature_size(uint32_t hybrid_asym_algo);
+
+#if LIBSPDM_CERT_PARSE_SUPPORT
+/**
+ * Retrieve the asymmetric public keys from two DER-encoded X509 certificates, based upon
+ * negotiated hybrid asymmetric algorithm.
+ *
+ * @param  hybrid_asym_algo  SPDM hybrid_asym_algo
+ * @param  cert              Pointer to the DER-encoded X509 certificates: the certificate of the
+ *                           PQC component followed by the certificate of the traditional
+ *                           component.
+ * @param  cert_size         Size of the two certificates in bytes.
+ * @param  context           Pointer to the hybrid asymmetric context to fill. Use
+ *                           libspdm_hybrid_asym_free() function to release the resource.
+ *
+ * @retval  true   Both public keys were retrieved successfully.
+ * @retval  false  Fail to retrieve the public keys.
+ **/
+bool libspdm_hybrid_asym_get_public_key_from_x509(uint32_t hybrid_asym_algo,
+                                                  const uint8_t *cert,
+                                                  size_t cert_size,
+                                                  libspdm_hybrid_asym_context_t *context);
+#endif /* LIBSPDM_CERT_PARSE_SUPPORT */
+
+/**
+ * Retrieve the asymmetric public keys from two DER-encoded public keys, based upon negotiated
+ * hybrid asymmetric algorithm.
+ *
+ * @param  hybrid_asym_algo  SPDM hybrid_asym_algo
+ * @param  der_data          Pointer to the DER-encoded public keys: the public key of the PQC
+ *                           component followed by the public key of the traditional component.
+ * @param  der_size          Size of the two public keys in bytes.
+ * @param  context           Pointer to the hybrid asymmetric context to fill. Use
+ *                           libspdm_hybrid_asym_free() function to release the resource.
+ *
+ * @retval  true   Both public keys were retrieved successfully.
+ * @retval  false  Fail to retrieve the public keys.
+ **/
+bool libspdm_hybrid_asym_get_public_key_from_der(uint32_t hybrid_asym_algo,
+                                                 const uint8_t *der_data,
+                                                 size_t der_size,
+                                                 libspdm_hybrid_asym_context_t *context);
+
+/**
+ * Release the components of the specified hybrid asymmetric context, and clear it.
+ *
+ * @param  hybrid_asym_algo  SPDM hybrid_asym_algo
+ * @param  context           Pointer to the hybrid asymmetric context to be released.
+ **/
+void libspdm_hybrid_asym_free(uint32_t hybrid_asym_algo,
+                              libspdm_hybrid_asym_context_t *context);
+
+/**
+ * Verifies a hybrid asymmetric signature, which is the PQC signature followed by the traditional
+ * signature, of a message. Both of the signatures shall be valid.
+ *
+ * For SPDM 1.2 and later, it verifies the combined_spdm_prefix and the hash of the message, as
+ * libspdm_pqc_asym_verify and libspdm_asym_verify do.
+ *
+ * @param  spdm_version      Indicates the negotiated version.
+ * @param  op_code           The SPDM request or response code of the signed message.
+ * @param  hybrid_asym_algo  SPDM hybrid_asym_algo
+ * @param  base_hash_algo    SPDM base_hash_algo
+ * @param  context           Pointer to the hybrid asymmetric context for signature verification.
+ * @param  message           Pointer to octet message to be checked (before hash).
+ * @param  message_size      Size of the message in bytes.
+ * @param  signature         Pointer to the hybrid asymmetric signature to be verified.
+ * @param  sig_size          Size of the signature in bytes, which is the one that
+ *                           libspdm_get_hybrid_asym_signature_size returns.
+ *
+ * @retval  true   Valid hybrid asymmetric signature.
+ * @retval  false  Invalid hybrid asymmetric signature or invalid asymmetric context.
+ **/
+bool libspdm_hybrid_asym_verify(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t hybrid_asym_algo, uint32_t base_hash_algo,
+    libspdm_hybrid_asym_context_t *context,
+    const uint8_t *message, size_t message_size,
+    const uint8_t *signature, size_t sig_size);
+
+/**
+ * Verifies a hybrid asymmetric signature of the hash of a message. The parameters are those of
+ * libspdm_hybrid_asym_verify, with the hash of the message in place of the message.
+ **/
+bool libspdm_hybrid_asym_verify_hash(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t hybrid_asym_algo, uint32_t base_hash_algo,
+    libspdm_hybrid_asym_context_t *context,
+    const uint8_t *message_hash, size_t hash_size,
+    const uint8_t *signature, size_t sig_size);
+
+/**
+ * Carries out the hybrid asymmetric signature generation, which is the PQC signature followed by
+ * the traditional signature of the same message.
+ *
+ * If the signature buffer is too small to hold the contents of signature, false
+ * is returned and sig_size is set to the required buffer size to obtain the signature.
+ *
+ * @param  spdm_version      The SPDM version number.
+ * @param  op_code           The SPDM request or response code of the signed message.
+ * @param  hybrid_asym_algo  SPDM hybrid_asym_algo
+ * @param  base_hash_algo    SPDM base_hash_algo
+ * @param  context           Pointer to the hybrid asymmetric context for signature generation,
+ *                           which holds the private keys of the two components.
+ * @param  message           Pointer to octet message to be signed (before hash).
+ * @param  message_size      Size of the message in bytes.
+ * @param  signature         Pointer to buffer to receive signature.
+ * @param  sig_size          On input, the size of signature buffer in bytes.
+ *                           On output, the size of data returned in signature buffer in bytes.
+ *
+ * @retval  true   Signature successfully generated.
+ * @retval  false  Signature generation failed.
+ * @retval  false  sig_size is too small.
+ **/
+bool libspdm_hybrid_asym_sign(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t hybrid_asym_algo, uint32_t base_hash_algo,
+    libspdm_hybrid_asym_context_t *context,
+    const uint8_t *message, size_t message_size,
+    uint8_t *signature, size_t *sig_size);
+
+/**
+ * Carries out the hybrid asymmetric signature generation of the hash of a message. The parameters
+ * are those of libspdm_hybrid_asym_sign, with the hash of the message in place of the message.
+ **/
+bool libspdm_hybrid_asym_sign_hash(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t hybrid_asym_algo, uint32_t base_hash_algo,
+    libspdm_hybrid_asym_context_t *context,
+    const uint8_t *message_hash, size_t hash_size,
+    uint8_t *signature, size_t *sig_size);
+
+/**
+ * This function returns the SPDM requester hybrid asymmetric signature size.
+ *
+ * @param  req_hybrid_asym_alg  SPDM req_hybrid_asym_alg
+ *
+ * @return SPDM requester hybrid asymmetric signature size, or 0 if it is not supported.
+ **/
+uint32_t libspdm_get_req_hybrid_asym_signature_size(uint32_t req_hybrid_asym_alg);
+
+#if LIBSPDM_CERT_PARSE_SUPPORT
+/**
+ * Retrieve the asymmetric public keys from two DER-encoded X509 certificates, based upon
+ * negotiated requester hybrid asymmetric algorithm. The parameters are those of
+ * libspdm_hybrid_asym_get_public_key_from_x509. Use libspdm_req_hybrid_asym_free() function to
+ * release the resource.
+ **/
+bool libspdm_req_hybrid_asym_get_public_key_from_x509(uint32_t req_hybrid_asym_alg,
+                                                      const uint8_t *cert,
+                                                      size_t cert_size,
+                                                      libspdm_hybrid_asym_context_t *context);
+#endif /* LIBSPDM_CERT_PARSE_SUPPORT */
+
+/**
+ * Retrieve the asymmetric public keys from two DER-encoded public keys, based upon negotiated
+ * requester hybrid asymmetric algorithm. The parameters are those of
+ * libspdm_hybrid_asym_get_public_key_from_der. Use libspdm_req_hybrid_asym_free() function to
+ * release the resource.
+ **/
+bool libspdm_req_hybrid_asym_get_public_key_from_der(uint32_t req_hybrid_asym_alg,
+                                                     const uint8_t *der_data,
+                                                     size_t der_size,
+                                                     libspdm_hybrid_asym_context_t *context);
+
+/**
+ * Release the components of the specified requester hybrid asymmetric context, and clear it.
+ **/
+void libspdm_req_hybrid_asym_free(uint32_t req_hybrid_asym_alg,
+                                  libspdm_hybrid_asym_context_t *context);
+
+/**
+ * Verifies a hybrid asymmetric signature of the Requester. The parameters are those of
+ * libspdm_hybrid_asym_verify, with the requester hybrid algorithm.
+ **/
+bool libspdm_req_hybrid_asym_verify(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t req_hybrid_asym_alg, uint32_t base_hash_algo,
+    libspdm_hybrid_asym_context_t *context,
+    const uint8_t *message, size_t message_size,
+    const uint8_t *signature, size_t sig_size);
+
+/**
+ * Verifies a hybrid asymmetric signature of the Requester, of the hash of a message.
+ **/
+bool libspdm_req_hybrid_asym_verify_hash(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t req_hybrid_asym_alg, uint32_t base_hash_algo,
+    libspdm_hybrid_asym_context_t *context,
+    const uint8_t *message_hash, size_t hash_size,
+    const uint8_t *signature, size_t sig_size);
+
+/**
+ * Carries out the hybrid asymmetric signature generation of the Requester. The parameters are
+ * those of libspdm_hybrid_asym_sign, with the requester hybrid algorithm.
+ **/
+bool libspdm_req_hybrid_asym_sign(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t req_hybrid_asym_alg, uint32_t base_hash_algo,
+    libspdm_hybrid_asym_context_t *context,
+    const uint8_t *message, size_t message_size,
+    uint8_t *signature, size_t *sig_size);
+
+/**
+ * Carries out the hybrid asymmetric signature generation of the Requester, of the hash of a
+ * message.
+ **/
+bool libspdm_req_hybrid_asym_sign_hash(
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t req_hybrid_asym_alg, uint32_t base_hash_algo,
+    libspdm_hybrid_asym_context_t *context,
+    const uint8_t *message_hash, size_t hash_size,
+    uint8_t *signature, size_t *sig_size);
 
 /**
  * This function returns the SPDM requester asymmetric algorithm size.
@@ -1582,6 +1991,133 @@ uint32_t libspdm_get_kem_cipher_text_size(uint32_t kem_alg);
  * @return SPDM KEM algorithm shared secret size.
  **/
 uint32_t libspdm_get_kem_shared_secret_size(uint32_t kem_alg);
+
+/**
+ * This function returns the size of the ExchangeData of the KEY_EXCHANGE of a hybrid KEM
+ * algorithm: the KEM encapsulation key followed by the DHE public key.
+ *
+ * @param  hybrid_kem_alg  SPDM hybrid_kem_alg
+ *
+ * @return The size in bytes, or 0 if it is not supported.
+ **/
+uint32_t libspdm_get_hybrid_kem_encap_key_size(uint32_t hybrid_kem_alg);
+
+/**
+ * This function returns the size of the ExchangeData of the KEY_EXCHANGE_RSP of a hybrid KEM
+ * algorithm: the KEM cipher text followed by the DHE public key.
+ *
+ * @param  hybrid_kem_alg  SPDM hybrid_kem_alg
+ *
+ * @return The size in bytes, or 0 if it is not supported.
+ **/
+uint32_t libspdm_get_hybrid_kem_cipher_text_size(uint32_t hybrid_kem_alg);
+
+/**
+ * This function returns the size of the shared secret of a hybrid KEM algorithm: the KEM shared
+ * secret followed by the DHE shared secret.
+ *
+ * @param  hybrid_kem_alg  SPDM hybrid_kem_alg
+ *
+ * @return The size in bytes, or 0 if it is not supported.
+ **/
+uint32_t libspdm_get_hybrid_kem_shared_secret_size(uint32_t hybrid_kem_alg);
+
+/**
+ * The context of a hybrid KEM algorithm. It is provided by the caller, because libspdm does not
+ * allocate memory. It holds the KEM context and the DHE context. libspdm_hybrid_kem_new() fills it
+ * and libspdm_hybrid_kem_free() releases the components and clears it.
+ **/
+typedef struct {
+    void *kem_context;
+    void *dhe_context;
+} libspdm_hybrid_kem_context_t;
+
+/**
+ * Initializes one hybrid KEM context for subsequent use, based upon negotiated hybrid KEM
+ * algorithm.
+ *
+ * @param  spdm_version    The SPDM version number.
+ * @param  hybrid_kem_alg  SPDM hybrid_kem_alg
+ * @param  is_initiator    If the caller is initiator.
+ * @param  context         Pointer to the hybrid KEM context to fill.
+ *
+ * @retval  true   The hybrid KEM context was initialized.
+ * @retval  false  The hybrid KEM algorithm is unknown or a component failed to initialize.
+ **/
+bool libspdm_hybrid_kem_new(spdm_version_number_t spdm_version, uint32_t hybrid_kem_alg,
+                            bool is_initiator, libspdm_hybrid_kem_context_t *context);
+
+/**
+ * Release the components of the specified hybrid KEM context, and clear it.
+ *
+ * @param  hybrid_kem_alg  SPDM hybrid_kem_alg
+ * @param  context         Pointer to the hybrid KEM context to be released.
+ **/
+void libspdm_hybrid_kem_free(uint32_t hybrid_kem_alg, libspdm_hybrid_kem_context_t *context);
+
+/**
+ * Generates the hybrid KEM public key, which is the KEM encapsulation key followed by the DHE
+ * public key, based upon negotiated hybrid KEM algorithm.
+ *
+ * @param  hybrid_kem_alg  SPDM hybrid_kem_alg
+ * @param  context         Pointer to the hybrid KEM context.
+ * @param  encap_key       Pointer to the buffer to receive generated public key.
+ * @param  encap_key_size  On input, the size of encap_key buffer in bytes.
+ *                         On output, the size of data returned in encap_key buffer in bytes.
+ *
+ * @retval true   Hybrid KEM public key generation succeeded.
+ * @retval false  Hybrid KEM public key generation failed.
+ * @retval false  encap_key_size is not large enough.
+ **/
+bool libspdm_hybrid_kem_generate_key(uint32_t hybrid_kem_alg,
+                                     libspdm_hybrid_kem_context_t *context,
+                                     uint8_t *encap_key, size_t *encap_key_size);
+
+/**
+ * Computes the exchanged common key, based upon negotiated hybrid KEM algorithm. The cipher text
+ * is the KEM cipher text followed by the DHE public key, and the shared secret is the KEM shared
+ * secret followed by the DHE shared secret.
+ *
+ * @param  hybrid_kem_alg       SPDM hybrid_kem_alg
+ * @param  context              Pointer to the hybrid KEM context.
+ * @param  peer_encap_key       Pointer to the peer's public key.
+ * @param  peer_encap_key_size  Size of peer's public key in bytes.
+ * @param  cipher_text          Pointer to the buffer to receive generated cipher text.
+ * @param  cipher_text_size     On input, the size of cipher text buffer in bytes.
+ *                              On output, the size of data returned in cipher_text buffer in bytes.
+ * @param  shared_secret        Pointer to the buffer to receive generated key.
+ * @param  shared_secret_size   On input, the size of key buffer in bytes.
+ *                              On output, the size of data returned in key buffer in bytes.
+ *
+ * @retval true   Hybrid KEM exchanged key generation succeeded.
+ * @retval false  Hybrid KEM exchanged key generation failed.
+ * @retval false  cipher_text_size or shared_secret_size is not large enough.
+ **/
+bool libspdm_hybrid_kem_encapsulate(uint32_t hybrid_kem_alg,
+                                    libspdm_hybrid_kem_context_t *context,
+                                    const uint8_t *peer_encap_key, size_t peer_encap_key_size,
+                                    uint8_t *cipher_text, size_t *cipher_text_size,
+                                    uint8_t *shared_secret, size_t *shared_secret_size);
+
+/**
+ * Computes the exchanged common key, based upon negotiated hybrid KEM algorithm.
+ *
+ * @param  hybrid_kem_alg         SPDM hybrid_kem_alg
+ * @param  context                Pointer to the hybrid KEM context.
+ * @param  peer_cipher_text       Pointer to the peer's cipher text.
+ * @param  peer_cipher_text_size  Size of peer's cipher text in bytes.
+ * @param  shared_secret          Pointer to the buffer to receive generated key.
+ * @param  shared_secret_size     On input, the size of key buffer in bytes.
+ *                                On output, the size of data returned in key buffer in bytes.
+ *
+ * @retval true   Hybrid KEM exchanged key generation succeeded.
+ * @retval false  Hybrid KEM exchanged key generation failed.
+ * @retval false  shared_secret_size is not large enough.
+ **/
+bool libspdm_hybrid_kem_decapsulate(uint32_t hybrid_kem_alg,
+                                    libspdm_hybrid_kem_context_t *context,
+                                    const uint8_t *peer_cipher_text, size_t peer_cipher_text_size,
+                                    uint8_t *shared_secret, size_t *shared_secret_size);
 
 /**
  * Allocates and Initializes one KEM context for subsequent use,
