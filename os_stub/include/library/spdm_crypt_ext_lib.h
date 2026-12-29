@@ -128,7 +128,8 @@ size_t libspdm_get_pqc_aysm_nid(uint32_t pqc_asym_algo);
 /**
  * Retrieve the Private key from the password-protected PEM key data of a hybrid asymmetric
  * algorithm. The PEM data is the PEM of the PQC private key followed by the PEM of the traditional
- * private key.
+ * private key. If LIBSPDM_HYBRID_COMPOSITE_SUPPORT is 1, it can be one PEM of the composite private
+ * key, and the context holds the composite context.
  *
  * @param  hybrid_asym_algo   SPDM hybrid_asym_algo
  * @param  pem_data           Pointer to the PEM-encoded key data to be retrieved.
@@ -150,7 +151,8 @@ bool libspdm_hybrid_asym_get_private_key_from_pem(uint32_t hybrid_asym_algo,
 /**
  * Retrieve the Private key from the password-protected PEM key data of a hybrid asymmetric
  * algorithm. The PEM data is the PEM of the PQC private key followed by the PEM of the traditional
- * private key.
+ * private key. If LIBSPDM_HYBRID_COMPOSITE_SUPPORT is 1, it can be one PEM of the composite private
+ * key, and the context holds the composite context.
  *
  * @param  req_hybrid_asym_alg   SPDM req_hybrid_asym_alg
  * @param  pem_data              Pointer to the PEM-encoded key data to be retrieved.

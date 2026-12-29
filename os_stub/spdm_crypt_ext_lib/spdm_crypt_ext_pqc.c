@@ -222,6 +222,25 @@ static bool libspdm_get_hybrid_component_algo(uint32_t hybrid_asym_algo,
     }
 }
 
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+static size_t libspdm_ext_get_hybrid_composite_nid(uint32_t hybrid_asym_algo)
+{
+    switch (hybrid_asym_algo)
+    {
+    case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384:
+        return LIBSPDM_CRYPTO_NID_COMPOSITE_MLDSA87_ECDSA_P384;
+    case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ED448:
+        return LIBSPDM_CRYPTO_NID_COMPOSITE_MLDSA87_ED448;
+    case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_RSA3072_PSS:
+        return LIBSPDM_CRYPTO_NID_COMPOSITE_MLDSA87_RSA3072_PSS;
+    case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_RSA4096_PSS:
+        return LIBSPDM_CRYPTO_NID_COMPOSITE_MLDSA87_RSA4096_PSS;
+    default:
+        return LIBSPDM_CRYPTO_NID_NULL;
+    }
+}
+#endif /* LIBSPDM_HYBRID_COMPOSITE_SUPPORT */
+
 /**
  * Retrieve the Private key from the password-protected PEM key data of a hybrid asymmetric
  * algorithm. The PEM data is the PEM of the PQC private key followed by the PEM of the traditional
@@ -258,9 +277,20 @@ bool libspdm_hybrid_asym_get_private_key_from_pem(uint32_t hybrid_asym_algo,
     context->base_context = NULL;
     context->composite_context = NULL;
 
-    if ((pem_data == NULL) ||
-        !libspdm_get_hybrid_component_algo(hybrid_asym_algo, &pqc_asym_algo, &base_asym_algo) ||
-        !libspdm_split_dual_pem(pem_data, pem_size, &first_size, &second_size)) {
+    if (pem_data == NULL) {
+        return false;
+    }
+    if (!libspdm_split_dual_pem(pem_data, pem_size, &first_size, &second_size)) {
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+        /* The PEM data is one composite private key. */
+        if (libspdm_ext_get_hybrid_composite_nid(hybrid_asym_algo) != LIBSPDM_CRYPTO_NID_NULL) {
+            return libspdm_composite_get_private_key_from_pem(pem_data, pem_size, password,
+                                                              &context->composite_context);
+        }
+#endif
+        return false;
+    }
+    if (!libspdm_get_hybrid_component_algo(hybrid_asym_algo, &pqc_asym_algo, &base_asym_algo)) {
         return false;
     }
 

@@ -125,6 +125,19 @@ bool libspdm_split_dual_cert_chain_buffer(uint8_t spdm_version, uint32_t base_ha
                                           const void **first_chain, size_t *first_chain_size,
                                           const void **second_chain, size_t *second_chain_size);
 
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+/**
+ * This function returns the composite algorithm of a hybrid asymmetric algorithm, if
+ * LIBSPDM_HYBRID_COMPOSITE_SUPPORT is 1.
+ *
+ * @param  hybrid_asym_algo  SPDM hybrid_asym_algo
+ *
+ * @return  One of the LIBSPDM_CRYPTO_NID_COMPOSITE_* values, or 0 if the hybrid asymmetric
+ *          algorithm is unknown or not enabled.
+ **/
+size_t libspdm_get_hybrid_composite_nid(uint32_t hybrid_asym_algo);
+#endif /* LIBSPDM_HYBRID_COMPOSITE_SUPPORT */
+
 /**
  * This function returns the KEM algorithm and the DHE named group of a hybrid KEM algorithm. The
  * ExchangeData of a hybrid key exchange is the KEM data followed by the DHE data.

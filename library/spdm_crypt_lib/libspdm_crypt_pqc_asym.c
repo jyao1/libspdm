@@ -673,6 +673,151 @@ bool libspdm_hybrid_asym_new(uint32_t hybrid_asym_algo, void *pqc_context, void 
     return true;
 }
 
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+/* The composite algorithm of a hybrid asymmetric algorithm. The signature size of a composite
+ * algorithm is the one of the hybrid asymmetric algorithm that has two certificate chains: the
+ * ML-DSA-87 signature followed by the signature of the traditional algorithm in SPDM, which is
+ * r || s for ECDSA. */
+size_t libspdm_get_hybrid_composite_nid(uint32_t hybrid_asym_algo)
+{
+    uint32_t pqc_asym_algo;
+    uint32_t base_asym_algo;
+
+    /* An algorithm that is not enabled has no component. */
+    if (!libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &pqc_asym_algo,
+                                                &base_asym_algo)) {
+        return 0;
+    }
+    switch (hybrid_asym_algo) {
+    case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384:
+        return LIBSPDM_CRYPTO_NID_COMPOSITE_MLDSA87_ECDSA_P384;
+    case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ED448:
+        return LIBSPDM_CRYPTO_NID_COMPOSITE_MLDSA87_ED448;
+    case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_RSA3072_PSS:
+        return LIBSPDM_CRYPTO_NID_COMPOSITE_MLDSA87_RSA3072_PSS;
+    case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_RSA4096_PSS:
+        return LIBSPDM_CRYPTO_NID_COMPOSITE_MLDSA87_RSA4096_PSS;
+    default:
+        return 0;
+    }
+}
+
+/* Retrieve the composite public key of a certificate, or of a SubjectPublicKeyInfo. */
+static bool libspdm_hybrid_asym_composite_get_public_key(
+    bool is_cert, uint32_t hybrid_asym_algo,
+    const uint8_t *data, size_t data_size, libspdm_hybrid_asym_context_t *context)
+{
+    size_t nid;
+
+    nid = libspdm_get_hybrid_composite_nid(hybrid_asym_algo);
+    if (nid == 0) {
+        return false;
+    }
+    if (is_cert) {
+#if LIBSPDM_CERT_PARSE_SUPPORT
+        return libspdm_composite_get_public_key_from_x509(data, data_size,
+                                                          &context->composite_context);
+#else
+        return false;
+#endif
+    }
+    return libspdm_composite_get_public_key_from_der(data, data_size,
+                                                     &context->composite_context);
+}
+
+/* Prepare the signing context string, and the message of the signature. The message is the SPDM
+ * signing context followed by the hash of the message, as the PQC algorithms do. */
+static bool libspdm_hybrid_asym_composite_prepare(
+    bool is_req, bool is_hash,
+    spdm_version_number_t spdm_version, uint8_t op_code, uint32_t base_hash_algo,
+    const uint8_t *message, size_t message_size,
+    uint8_t *signing_message, size_t *signing_message_size,
+    const void **param, size_t *param_size)
+{
+    size_t hash_size;
+
+    hash_size = libspdm_get_hash_size(base_hash_algo);
+    if (hash_size == 0) {
+        return false;
+    }
+    *param = libspdm_get_signing_context_string(spdm_version, op_code, is_req, param_size);
+    libspdm_create_signing_context(spdm_version, op_code, is_req, signing_message);
+    if (is_hash) {
+        if (message_size != hash_size) {
+            return false;
+        }
+        libspdm_copy_mem(&signing_message[SPDM_VERSION_1_2_SIGNING_CONTEXT_SIZE], hash_size,
+                         message, hash_size);
+    } else if (!libspdm_hash_all(base_hash_algo, message, message_size,
+                                 &signing_message[SPDM_VERSION_1_2_SIGNING_CONTEXT_SIZE])) {
+        return false;
+    }
+    *signing_message_size = SPDM_VERSION_1_2_SIGNING_CONTEXT_SIZE + hash_size;
+    return true;
+}
+
+/* The signature is the composite signature, which has the size of the hybrid asymmetric
+ * algorithm. */
+static bool libspdm_hybrid_asym_composite_verify(
+    bool is_req, bool is_hash,
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t hybrid_asym_algo, uint32_t base_hash_algo,
+    libspdm_hybrid_asym_context_t *context,
+    const uint8_t *message, size_t message_size,
+    const uint8_t *signature, size_t sig_size)
+{
+    uint8_t signing_message[SPDM_VERSION_1_2_SIGNING_CONTEXT_SIZE + LIBSPDM_MAX_HASH_SIZE];
+    size_t signing_message_size;
+    const void *param;
+    size_t param_size;
+
+    if (sig_size != libspdm_get_hybrid_asym_signature_size(hybrid_asym_algo)) {
+        return false;
+    }
+    if (!libspdm_hybrid_asym_composite_prepare(
+            is_req, is_hash, spdm_version, op_code, base_hash_algo, message, message_size,
+            signing_message, &signing_message_size, &param, &param_size)) {
+        return false;
+    }
+    return libspdm_composite_verify(context->composite_context, param, param_size,
+                                    signing_message, signing_message_size, signature, sig_size);
+}
+
+/* The signature is the composite signature, and it has the size of the hybrid asymmetric
+ * algorithm. */
+static bool libspdm_hybrid_asym_composite_sign(
+    bool is_req, bool is_hash,
+    spdm_version_number_t spdm_version, uint8_t op_code,
+    uint32_t hybrid_asym_algo, uint32_t base_hash_algo,
+    libspdm_hybrid_asym_context_t *context,
+    const uint8_t *message, size_t message_size,
+    uint8_t *signature, size_t *sig_size)
+{
+    uint8_t signing_message[SPDM_VERSION_1_2_SIGNING_CONTEXT_SIZE + LIBSPDM_MAX_HASH_SIZE];
+    size_t signing_message_size;
+    const void *param;
+    size_t param_size;
+    size_t total_size;
+
+    total_size = libspdm_get_hybrid_asym_signature_size(hybrid_asym_algo);
+    if (total_size == 0) {
+        return false;
+    }
+    if (*sig_size < total_size) {
+        *sig_size = total_size;
+        return false;
+    }
+    if (!libspdm_hybrid_asym_composite_prepare(
+            is_req, is_hash, spdm_version, op_code, base_hash_algo, message, message_size,
+            signing_message, &signing_message_size, &param, &param_size)) {
+        return false;
+    }
+    *sig_size = total_size;
+    return libspdm_composite_sign(context->composite_context, param, param_size,
+                                  signing_message, signing_message_size, signature, sig_size);
+}
+#endif /* LIBSPDM_HYBRID_COMPOSITE_SUPPORT */
+
 static void libspdm_hybrid_asym_free_internal(bool is_req, uint32_t hybrid_asym_algo,
                                               libspdm_hybrid_asym_context_t *context)
 {
@@ -682,6 +827,20 @@ static void libspdm_hybrid_asym_free_internal(bool is_req, uint32_t hybrid_asym_
     if (context == NULL) {
         return;
     }
+    if ((context->pqc_context == NULL) && (context->base_context == NULL) &&
+        (context->composite_context == NULL)) {
+        return;
+    }
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    /* The context is one composite key, or the PQC key and the traditional key. */
+    if (context->composite_context != NULL) {
+        libspdm_composite_free(context->composite_context);
+        context->pqc_context = NULL;
+        context->base_context = NULL;
+        context->composite_context = NULL;
+        return;
+    }
+#endif
     if (libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &pqc_asym_algo,
                                                &base_asym_algo)) {
         if (is_req) {
@@ -696,6 +855,7 @@ static void libspdm_hybrid_asym_free_internal(bool is_req, uint32_t hybrid_asym_
     }
     context->pqc_context = NULL;
     context->base_context = NULL;
+    context->composite_context = NULL;
 }
 
 void libspdm_hybrid_asym_free(uint32_t hybrid_asym_algo,
@@ -725,6 +885,14 @@ static bool libspdm_hybrid_asym_get_public_key_internal(
 
     context->pqc_context = NULL;
     context->base_context = NULL;
+    context->composite_context = NULL;
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    /* The data is one composite certificate or public key, or two of them. */
+    if (!libspdm_split_dual_public_key(data, data_size, &first_size, &second_size)) {
+        return libspdm_hybrid_asym_composite_get_public_key(is_cert, hybrid_asym_algo, data,
+                                                            data_size, context);
+    }
+#endif
     if (!libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &pqc_asym_algo,
                                                 &base_asym_algo) ||
         !libspdm_split_dual_public_key(data, data_size, &first_size, &second_size)) {
@@ -834,6 +1002,14 @@ static bool libspdm_hybrid_asym_verify_internal(
     uint32_t base_asym_algo;
     size_t pqc_sig_size;
 
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    /* The key is one composite key, or the PQC key and the traditional key. */
+    if ((context != NULL) && (context->composite_context != NULL)) {
+        return libspdm_hybrid_asym_composite_verify(
+            is_req, is_hash, spdm_version, op_code, hybrid_asym_algo, base_hash_algo, context,
+            message, message_size, signature, sig_size);
+    }
+#endif
     if ((context == NULL) ||
         !libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &pqc_asym_algo,
                                                 &base_asym_algo)) {
@@ -947,6 +1123,14 @@ static bool libspdm_hybrid_asym_sign_internal(
     size_t base_sig_size;
     bool result;
 
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    /* The key is one composite key, or the PQC key and the traditional key. */
+    if ((context != NULL) && (context->composite_context != NULL)) {
+        return libspdm_hybrid_asym_composite_sign(
+            is_req, is_hash, spdm_version, op_code, hybrid_asym_algo, base_hash_algo, context,
+            message, message_size, signature, sig_size);
+    }
+#endif
     if ((context == NULL) ||
         !libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &pqc_asym_algo,
                                                 &base_asym_algo)) {

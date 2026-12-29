@@ -160,6 +160,120 @@ bool libspdm_split_dual_cert_chain_buffer(uint8_t spdm_version, uint32_t base_ha
     return true;
 }
 
+/* A composite algorithm has one certificate chain, and one leaf certificate. The spdm_crypt_lib
+ * supports both a composite certificate chain and two certificate chains of a hybrid asymmetric
+ * algorithm, so it does not assume one of them. It gets which from the public key of the leaf
+ * certificate of the chain. */
+
+/* Return true if the leaf certificate of the first certificate chain, which has the
+ * spdm_cert_chain_t header, has the composite public key of the hybrid asymmetric algorithm. */
+static bool libspdm_is_composite_cert_chain_buffer(uint8_t spdm_version, uint32_t base_hash_algo,
+                                                   uint32_t hybrid_asym_algo,
+                                                   const void *cert_chain_buffer,
+                                                   size_t cert_chain_buffer_size)
+{
+#if (LIBSPDM_HYBRID_COMPOSITE_SUPPORT) && (LIBSPDM_CERT_PARSE_SUPPORT)
+    size_t nid;
+    size_t header_size;
+    size_t first_size;
+    const uint8_t *cert_buffer;
+    size_t cert_buffer_size;
+    libspdm_hybrid_asym_context_t context;
+
+    nid = libspdm_get_hybrid_composite_nid(hybrid_asym_algo);
+    header_size = sizeof(spdm_cert_chain_t) + libspdm_get_hash_size(base_hash_algo);
+    if ((nid == 0) || (cert_chain_buffer_size <= header_size)) {
+        return false;
+    }
+    first_size = libspdm_get_cert_chain_length(
+        spdm_version, (const spdm_cert_chain_t *)cert_chain_buffer);
+    if ((first_size <= header_size) || (first_size > cert_chain_buffer_size)) {
+        return false;
+    }
+    if (!libspdm_x509_get_cert_from_cert_chain(
+            (const uint8_t *)cert_chain_buffer + header_size, first_size - header_size, -1,
+            &cert_buffer, &cert_buffer_size) ||
+        !libspdm_hybrid_asym_get_public_key_from_x509(hybrid_asym_algo, cert_buffer,
+                                                      cert_buffer_size, &context)) {
+        return false;
+    }
+    libspdm_hybrid_asym_free(hybrid_asym_algo, &context);
+    return true;
+#else
+    (void)spdm_version;
+    (void)base_hash_algo;
+    (void)hybrid_asym_algo;
+    (void)cert_chain_buffer;
+    (void)cert_chain_buffer_size;
+    return false;
+#endif
+}
+
+/* Return true if the last certificate of the certificate chain data, which has no
+ * spdm_cert_chain_t header, has the composite public key of the hybrid asymmetric algorithm. */
+static bool libspdm_is_composite_cert_chain_data(uint32_t hybrid_asym_algo,
+                                                 const uint8_t *cert_chain_data,
+                                                 size_t cert_chain_data_size)
+{
+#if (LIBSPDM_HYBRID_COMPOSITE_SUPPORT) && (LIBSPDM_CERT_PARSE_SUPPORT)
+    size_t nid;
+    const uint8_t *cert_buffer;
+    size_t cert_buffer_size;
+    libspdm_hybrid_asym_context_t context;
+
+    nid = libspdm_get_hybrid_composite_nid(hybrid_asym_algo);
+    if ((nid == 0) ||
+        !libspdm_x509_get_cert_from_cert_chain(cert_chain_data, cert_chain_data_size, -1,
+                                               &cert_buffer, &cert_buffer_size) ||
+        !libspdm_hybrid_asym_get_public_key_from_x509(hybrid_asym_algo, cert_buffer,
+                                                      cert_buffer_size, &context)) {
+        return false;
+    }
+    libspdm_hybrid_asym_free(hybrid_asym_algo, &context);
+    return true;
+#else
+    (void)hybrid_asym_algo;
+    (void)cert_chain_data;
+    (void)cert_chain_data_size;
+    return false;
+#endif
+}
+
+/* Get the composite public key of the leaf certificate of the one certificate chain. */
+static bool libspdm_get_composite_leaf_cert_public_key_from_cert_chain(
+    uint32_t base_hash_algo, uint32_t hybrid_asym_algo,
+    uint8_t *cert_chain_data, size_t cert_chain_data_size,
+    libspdm_hybrid_asym_context_t *public_key)
+{
+#if (LIBSPDM_HYBRID_COMPOSITE_SUPPORT) && (LIBSPDM_CERT_PARSE_SUPPORT)
+    size_t nid;
+    size_t hash_size;
+    const uint8_t *cert_buffer;
+    size_t cert_buffer_size;
+
+    nid = libspdm_get_hybrid_composite_nid(hybrid_asym_algo);
+    hash_size = libspdm_get_hash_size(base_hash_algo);
+    if ((nid == 0) || (cert_chain_data_size <= sizeof(spdm_cert_chain_t) + hash_size)) {
+        return false;
+    }
+    if (!libspdm_x509_get_cert_from_cert_chain(
+            cert_chain_data + sizeof(spdm_cert_chain_t) + hash_size,
+            cert_chain_data_size - (sizeof(spdm_cert_chain_t) + hash_size), -1,
+            &cert_buffer, &cert_buffer_size)) {
+        return false;
+    }
+    return libspdm_hybrid_asym_get_public_key_from_x509(hybrid_asym_algo, cert_buffer,
+                                                        cert_buffer_size, public_key);
+#else
+    (void)base_hash_algo;
+    (void)hybrid_asym_algo;
+    (void)cert_chain_data;
+    (void)cert_chain_data_size;
+    (void)public_key;
+    return false;
+#endif
+}
+
 bool libspdm_get_cert_chain_by_index_hybrid(uint8_t spdm_version, uint32_t base_hash_algo,
                                             uint32_t hybrid_asym_algo,
                                             const void *cert_chain_buffer,
@@ -171,6 +285,12 @@ bool libspdm_get_cert_chain_by_index_hybrid(uint8_t spdm_version, uint32_t base_
     const void *second_chain;
     size_t second_chain_size;
 
+    /* A composite certificate chain is one chain, and the other is two chains. */
+    if ((hybrid_asym_algo != 0) &&
+        libspdm_is_composite_cert_chain_buffer(spdm_version, base_hash_algo, hybrid_asym_algo,
+                                               cert_chain_buffer, cert_chain_buffer_size)) {
+        hybrid_asym_algo = 0;
+    }
     if (hybrid_asym_algo == 0) {
         if (index != 0) {
             return false;
@@ -209,6 +329,12 @@ bool libspdm_get_cert_chain_buffer_size_hybrid(uint8_t spdm_version, uint32_t ba
     size_t index;
     size_t count;
 
+    /* A composite certificate chain is one chain, and the other is two chains. */
+    if ((hybrid_asym_algo != 0) &&
+        libspdm_is_composite_cert_chain_buffer(spdm_version, base_hash_algo, hybrid_asym_algo,
+                                               cert_chain_buffer, cert_chain_buffer_size)) {
+        hybrid_asym_algo = 0;
+    }
     min_chain_size = sizeof(spdm_cert_chain_t) + libspdm_get_hash_size(base_hash_algo);
     count = (hybrid_asym_algo == 0) ? 1 : 2;
     total_size = 0;
@@ -325,6 +451,21 @@ bool libspdm_get_cert_chain_buffer_size_hybrid(uint8_t spdm_version, uint32_t ba
 #endif
 #if LIBSPDM_ML_DSA_87_SUPPORT
 #define ALGO_MLDSA87_OID {0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x13}
+#endif
+
+/**
+ * Composite ML-DSA OID: RFC10073
+ * 1.3.6.1.5.5.7.6.49 id-MLDSA87-ECDSA-P384-SHA512
+ * 1.3.6.1.5.5.7.6.51 id-MLDSA87-Ed448-SHAKE256
+ * 1.3.6.1.5.5.7.6.52 id-MLDSA87-RSA3072-PSS-SHA512
+ * 1.3.6.1.5.5.7.6.53 id-MLDSA87-RSA4096-PSS-SHA512
+ **/
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+#define ALGO_COMPOSITE_MLDSA87_ECDSA_P384_OID {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x31}
+#define ALGO_COMPOSITE_MLDSA87_ED448_OID {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x33}
+#define ALGO_COMPOSITE_MLDSA87_RSA3072_PSS_OID {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x34}
+#define ALGO_COMPOSITE_MLDSA87_RSA4096_PSS_OID {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x35}
+#define ALGO_COMPOSITE_OID_LEN 8
 #endif
 
 /**
@@ -586,12 +727,46 @@ static bool libspdm_internal_x509_date_time_check(const uint8_t *from,
  *
  * @param[in]  base_asym_algo          SPDM base_asym_algo
  * @param[in]  pqc_asym_algo           SPDM pqc_asym_algo
+ * @param[in]  hybrid_asym_algo        SPDM hybrid_asym_algo
  *
  * @return SPDM public key encryption algorithms OID len.
  **/
 static uint32_t libspdm_get_public_key_algo_OID_len(
-    uint32_t base_asym_algo, uint32_t pqc_asym_algo)
+    uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint32_t hybrid_asym_algo)
 {
+    if (hybrid_asym_algo != 0) {
+        /* The public key of a composite algorithm of the hybrid asymmetric algorithm. */
+        switch (hybrid_asym_algo) {
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+        case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384:
+    #if LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT
+            return ALGO_COMPOSITE_OID_LEN;
+    #else
+            return 0;
+    #endif
+        case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ED448:
+    #if LIBSPDM_HYBRID_MLDSA87_ED448_SUPPORT
+            return ALGO_COMPOSITE_OID_LEN;
+    #else
+            return 0;
+    #endif
+        case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_RSA3072_PSS:
+    #if LIBSPDM_HYBRID_MLDSA87_RSA3072_PSS_SUPPORT
+            return ALGO_COMPOSITE_OID_LEN;
+    #else
+            return 0;
+    #endif
+        case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_RSA4096_PSS:
+    #if LIBSPDM_HYBRID_MLDSA87_RSA4096_PSS_SUPPORT
+            return ALGO_COMPOSITE_OID_LEN;
+    #else
+            return 0;
+    #endif
+#endif /* LIBSPDM_HYBRID_COMPOSITE_SUPPORT */
+        default:
+            return 0;
+        }
+    }
     if (base_asym_algo != 0) {
         switch (base_asym_algo) {
         case SPDM_ALGORITHMS_BASE_ASYM_ALGO_TPM_ALG_RSASSA_2048:
@@ -771,6 +946,7 @@ static uint32_t libspdm_get_public_key_algo_OID_len(
  *
  * @param[in]      base_asym_algo                 SPDM base_asym_algo
  * @param[in]      pqc_asym_algo                  SPDM pqc_asym_algo
+ * @param[in]      hybrid_asym_algo               SPDM hybrid_asym_algo
  * @param[in,out]  oid                            SPDM public key encryption algorithm OID
  * @param[in,out]  oid_other                      Other SPDM public key encryption algorithm OID
  *                                                because of ASN1 code for integer
@@ -779,14 +955,41 @@ static uint32_t libspdm_get_public_key_algo_OID_len(
  * @retval  false  get OID fail.
  **/
 static bool libspdm_get_public_key_algo_OID(
-    uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint8_t *oid,
+    uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint32_t hybrid_asym_algo, uint8_t *oid,
     uint8_t *oid_other)
 {
     uint32_t oid_len;
-    oid_len = libspdm_get_public_key_algo_OID_len(base_asym_algo, pqc_asym_algo);
+    oid_len = libspdm_get_public_key_algo_OID_len(base_asym_algo, pqc_asym_algo,
+                                                  hybrid_asym_algo);
     if (oid_len == 0) {
         return false;
     }
+
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    if (hybrid_asym_algo != 0) {
+        uint8_t algo_oid_composite_ecdsa_p384[] = ALGO_COMPOSITE_MLDSA87_ECDSA_P384_OID;
+        uint8_t algo_oid_composite_ed448[] = ALGO_COMPOSITE_MLDSA87_ED448_OID;
+        uint8_t algo_oid_composite_rsa3072_pss[] = ALGO_COMPOSITE_MLDSA87_RSA3072_PSS_OID;
+        uint8_t algo_oid_composite_rsa4096_pss[] = ALGO_COMPOSITE_MLDSA87_RSA4096_PSS_OID;
+
+        switch (hybrid_asym_algo) {
+        case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ECDSA_P384:
+            libspdm_copy_mem(oid, oid_len, algo_oid_composite_ecdsa_p384, oid_len);
+            return true;
+        case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_ED448:
+            libspdm_copy_mem(oid, oid_len, algo_oid_composite_ed448, oid_len);
+            return true;
+        case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_RSA3072_PSS:
+            libspdm_copy_mem(oid, oid_len, algo_oid_composite_rsa3072_pss, oid_len);
+            return true;
+        case SPDM_ALGORITHMS_HYBRID_ASYM_ALGO_MLDSA87_RSA4096_PSS:
+            libspdm_copy_mem(oid, oid_len, algo_oid_composite_rsa4096_pss, oid_len);
+            return true;
+        default:
+            return false;
+        }
+    }
+#endif /* LIBSPDM_HYBRID_COMPOSITE_SUPPORT */
 
     if (base_asym_algo != 0) {
         switch (base_asym_algo) {
@@ -1061,7 +1264,8 @@ static bool libspdm_get_public_key_algo_OID(
  **/
 static bool libspdm_get_public_key_oid(
     const uint8_t *cert, size_t cert_size,
-    uint8_t *oid, size_t oid_size, uint32_t base_asym_algo, uint32_t pqc_asym_algo)
+    uint8_t *oid, size_t oid_size, uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+    uint32_t hybrid_asym_algo)
 {
     bool ret;
     uint8_t *ptr;
@@ -1126,6 +1330,27 @@ static bool libspdm_get_public_key_oid(
         }
     }
 
+    if (hybrid_asym_algo != 0) {
+        /* algorithm AlgorithmIdentifier SEQUENCE of the composite algorithm */
+        ret = libspdm_asn1_get_tag(&ptr, end, &obj_len,
+                                   LIBSPDM_CRYPTO_ASN1_SEQUENCE | LIBSPDM_CRYPTO_ASN1_CONSTRUCTED);
+        if (!ret) {
+            return false;
+        }
+
+        /* OID */
+        ret = libspdm_asn1_get_tag(&ptr, end, &obj_len, LIBSPDM_CRYPTO_ASN1_OID);
+        if (!ret) {
+            return false;
+        }
+
+        if (oid_size != obj_len) {
+            return false;
+        }
+
+        libspdm_copy_mem(oid, oid_size, ptr, obj_len);
+        return true;
+    }
     if (base_asym_algo != 0) {
         switch (base_asym_algo)
         {
@@ -1259,12 +1484,14 @@ static bool libspdm_get_public_key_oid(
  * @param[in]  cert_size             The size of certificate data in bytes.
  * @param[in]  base_asym_algo        SPDM base_asym_algo
  * @param[in]  pqc_asym_algo         SPDM pqc_asym_algo
+ * @param[in]  hybrid_asym_algo      SPDM hybrid_asym_algo
  *
  * @retval  true   verify pass
  * @retval  false  verify fail
  **/
 static bool libspdm_verify_cert_subject_public_key_info(const uint8_t *cert, size_t cert_size,
-                                                        uint32_t base_asym_algo, uint32_t pqc_asym_algo)
+                                                        uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+                                                        uint32_t hybrid_asym_algo)
 {
     size_t oid_len;
     bool status;
@@ -1283,12 +1510,13 @@ static bool libspdm_verify_cert_subject_public_key_info(const uint8_t *cert, siz
         return true;
     }
 
-    oid_len = libspdm_get_public_key_algo_OID_len(base_asym_algo, pqc_asym_algo);
+    oid_len = libspdm_get_public_key_algo_OID_len(base_asym_algo, pqc_asym_algo,
+                                                  hybrid_asym_algo);
     if (oid_len == 0) {
         return false;
     }
     /*get public key encrypt algo OID from libspdm stored*/
-    status = libspdm_get_public_key_algo_OID(base_asym_algo, pqc_asym_algo,
+    status = libspdm_get_public_key_algo_OID(base_asym_algo, pqc_asym_algo, hybrid_asym_algo,
                                              libspdm_public_key_crypt_algo_oid,
                                              libspdm_public_key_crypt_algo_oid_other);
     if (!status) {
@@ -1297,7 +1525,7 @@ static bool libspdm_verify_cert_subject_public_key_info(const uint8_t *cert, siz
 
     /*get public key encrypt algo OID from cert*/
     status = libspdm_get_public_key_oid(cert, cert_size, cert_public_key_crypt_algo_oid, oid_len,
-                                        base_asym_algo, pqc_asym_algo);
+                                        base_asym_algo, pqc_asym_algo, hybrid_asym_algo);
     if (!status || (!libspdm_consttime_is_mem_equal(cert_public_key_crypt_algo_oid,
                                                     libspdm_public_key_crypt_algo_oid, oid_len) &&
                     !libspdm_consttime_is_mem_equal(cert_public_key_crypt_algo_oid,
@@ -1606,6 +1834,9 @@ static bool libspdm_verify_leaf_cert_spdm_extension(const uint8_t *cert, size_t 
  * @param[in]  cert_size             The size of certificate data in bytes.
  * @param[in]  base_asym_algo        SPDM base_asym_algo
  * @param[in]  pqc_asym_algo         SPDM pqc_asym_algo
+ * @param[in]  hybrid_asym_algo      SPDM hybrid_asym_algo. If it is not 0, the certificate is the
+ *                                   composite certificate of it, and base_asym_algo and
+ *                                   pqc_asym_algo shall be 0.
  * @param[in]  is_requester_cert     Is the function verifying requester or responder cert.
  * @param[in]  cert_model            One of the SPDM_CERTIFICATE_INFO_CERT_MODEL_* macros.
  * @param[in]  set_cert              Is the function verifying a set certificate operation.
@@ -1615,7 +1846,7 @@ static bool libspdm_verify_leaf_cert_spdm_extension(const uint8_t *cert, size_t 
  **/
 static bool libspdm_x509_common_certificate_check(
     const uint8_t *cert, size_t cert_size,
-    uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+    uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint32_t hybrid_asym_algo,
     bool is_requester_cert, uint8_t cert_model,
     bool set_cert)
 {
@@ -1627,6 +1858,9 @@ static bool libspdm_x509_common_certificate_check(
     bool status;
     size_t cert_version;
     void *context;
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    libspdm_hybrid_asym_context_t hybrid_context;
+#endif
     size_t signature_algo_oid_size;
 
     if (cert == NULL || cert_size == 0) {
@@ -1635,6 +1869,9 @@ static bool libspdm_x509_common_certificate_check(
 
     status = true;
     context = NULL;
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    libspdm_zero_mem(&hybrid_context, sizeof(hybrid_context));
+#endif
     end_cert_from_len = 64;
     end_cert_to_len = 64;
 
@@ -1687,7 +1924,7 @@ static bool libspdm_x509_common_certificate_check(
      *    the same algorithms as the connection's negotiated algorithms. */
     if (!set_cert || (cert_model != SPDM_CERTIFICATE_INFO_CERT_MODEL_ALIAS_CERT)) {
         status = libspdm_verify_cert_subject_public_key_info(cert, cert_size, base_asym_algo,
-                                                             pqc_asym_algo);
+                                                             pqc_asym_algo, hybrid_asym_algo);
         if (!status) {
             LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO,
                            "Error in verifying the Public Key Algorithm field.\n"));
@@ -1767,6 +2004,12 @@ static bool libspdm_x509_common_certificate_check(
     if (pqc_asym_algo != 0) {
         status = libspdm_pqc_asym_get_public_key_from_x509(pqc_asym_algo, cert, cert_size, &context);
     }
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    if (hybrid_asym_algo != 0) {
+        status = libspdm_hybrid_asym_get_public_key_from_x509(hybrid_asym_algo, cert, cert_size,
+                                                              &hybrid_context);
+    }
+#endif
     if (!status) {
         LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO,
                        "The mandatory Subject Public Key Info field is not present.\n"));
@@ -1825,6 +2068,11 @@ cleanup:
     if (pqc_asym_algo != 0) {
         libspdm_pqc_asym_free(pqc_asym_algo, context);
     }
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    if (hybrid_asym_algo != 0) {
+        libspdm_hybrid_asym_free(hybrid_asym_algo, &hybrid_context);
+    }
+#endif
     return status;
 }
 
@@ -1837,7 +2085,7 @@ bool libspdm_x509_certificate_check(
     bool status;
 
     status = libspdm_x509_common_certificate_check(
-        cert, cert_size, base_asym_algo, pqc_asym_algo, is_requester, cert_model, false);
+        cert, cert_size, base_asym_algo, pqc_asym_algo, 0, is_requester, cert_model, false);
     if (!status) {
         return false;
     }
@@ -1855,7 +2103,7 @@ bool libspdm_x509_set_cert_certificate_check(
     bool status;
 
     status = libspdm_x509_common_certificate_check(
-        cert, cert_size, base_asym_algo, pqc_asym_algo, is_requester, cert_model, true);
+        cert, cert_size, base_asym_algo, pqc_asym_algo, 0, is_requester, cert_model, true);
     if (!status) {
         return false;
     }
@@ -1891,6 +2139,20 @@ static bool libspdm_x509_certificate_check_hybrid_internal(
                    base_hash_algo, is_requester, cert_model);
     }
 
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    /* The certificate is one composite certificate, or two certificates. */
+    if (!libspdm_split_dual_public_key(cert, cert_size, &first_cert_size, &second_cert_size)) {
+        if (!libspdm_x509_common_certificate_check(
+                cert, cert_size, 0, 0, hybrid_asym_algo, is_requester, cert_model, is_set_cert)) {
+            return false;
+        }
+        if (is_set_cert) {
+            return libspdm_verify_set_cert_leaf_cert_basic_constraints(cert, cert_size,
+                                                                       cert_model);
+        }
+        return libspdm_verify_leaf_cert_basic_constraints(cert, cert_size);
+    }
+#endif
     if (!libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &hybrid_pqc_asym_algo,
                                                 &hybrid_base_asym_algo) ||
         !libspdm_split_dual_public_key(cert, cert_size, &first_cert_size, &second_cert_size)) {
@@ -2136,10 +2398,11 @@ bool libspdm_get_dmtf_subject_alt_name(const uint8_t *cert, size_t cert_size,
         name_buffer_size, oid, oid_size);
 }
 
-bool libspdm_verify_cert_chain_data(
+static bool libspdm_verify_cert_chain_data_internal(
     uint8_t spdm_version,
     uint8_t *cert_chain_data, size_t cert_chain_data_size,
-    uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint32_t base_hash_algo,
+    uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint32_t hybrid_asym_algo,
+    uint32_t base_hash_algo,
     bool is_requester_cert, uint8_t cert_model)
 {
     const uint8_t *root_cert_buffer;
@@ -2183,10 +2446,10 @@ bool libspdm_verify_cert_chain_data(
         return false;
     }
 
-    if (!libspdm_x509_certificate_check(spdm_version,
-                                        leaf_cert_buffer, leaf_cert_buffer_size,
-                                        base_asym_algo, pqc_asym_algo, base_hash_algo,
-                                        is_requester_cert, cert_model)) {
+    if (!libspdm_x509_certificate_check_hybrid(spdm_version,
+                                               leaf_cert_buffer, leaf_cert_buffer_size,
+                                               base_asym_algo, pqc_asym_algo, hybrid_asym_algo,
+                                               base_hash_algo, is_requester_cert, cert_model)) {
         LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO,
                        "!!! VerifyCertificateChainData - FAIL (leaf certificate check failed)!!!\n"));
         return false;
@@ -2195,9 +2458,21 @@ bool libspdm_verify_cert_chain_data(
     return true;
 }
 
-bool libspdm_verify_certificate_chain_buffer(
+bool libspdm_verify_cert_chain_data(
+    uint8_t spdm_version,
+    uint8_t *cert_chain_data, size_t cert_chain_data_size,
+    uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint32_t base_hash_algo,
+    bool is_requester_cert, uint8_t cert_model)
+{
+    return libspdm_verify_cert_chain_data_internal(
+        spdm_version, cert_chain_data, cert_chain_data_size, base_asym_algo, pqc_asym_algo, 0,
+        base_hash_algo, is_requester_cert, cert_model);
+}
+
+static bool libspdm_verify_certificate_chain_buffer_internal(
     uint8_t spdm_version,
     uint32_t base_hash_algo, uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+    uint32_t hybrid_asym_algo,
     const void *cert_chain_buffer,
     size_t cert_chain_buffer_size,
     bool is_requester_cert, uint8_t cert_model)
@@ -2277,16 +2552,28 @@ bool libspdm_verify_certificate_chain_buffer(
         return false;
     }
 
-    if (!libspdm_x509_certificate_check(spdm_version,
-                                        leaf_cert_buffer, leaf_cert_buffer_size,
-                                        base_asym_algo, pqc_asym_algo, base_hash_algo,
-                                        is_requester_cert, cert_model)) {
+    if (!libspdm_x509_certificate_check_hybrid(spdm_version,
+                                               leaf_cert_buffer, leaf_cert_buffer_size,
+                                               base_asym_algo, pqc_asym_algo, hybrid_asym_algo,
+                                               base_hash_algo, is_requester_cert, cert_model)) {
         LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO,
                        "!!! VerifyCertificateChainBuffer - FAIL (leaf certificate check failed)!!!\n"));
         return false;
     }
 
     return true;
+}
+
+bool libspdm_verify_certificate_chain_buffer(
+    uint8_t spdm_version,
+    uint32_t base_hash_algo, uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+    const void *cert_chain_buffer,
+    size_t cert_chain_buffer_size,
+    bool is_requester_cert, uint8_t cert_model)
+{
+    return libspdm_verify_certificate_chain_buffer_internal(
+        spdm_version, base_hash_algo, base_asym_algo, pqc_asym_algo, 0,
+        cert_chain_buffer, cert_chain_buffer_size, is_requester_cert, cert_model);
 }
 
 /* The certificate chain data of a hybrid asymmetric algorithm is the certificate chain data of its
@@ -2335,6 +2622,16 @@ bool libspdm_verify_cert_chain_data_hybrid(
                    is_requester_cert, cert_model);
     }
 
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    /* A composite certificate chain is one chain, and the other is two chains. */
+    if (libspdm_is_composite_cert_chain_data(hybrid_asym_algo, cert_chain_data,
+                                             cert_chain_data_size)) {
+        return libspdm_verify_cert_chain_data_internal(
+            spdm_version, cert_chain_data, cert_chain_data_size, base_asym_algo, pqc_asym_algo,
+            hybrid_asym_algo, base_hash_algo, is_requester_cert, cert_model);
+    }
+#endif
+
     if (!libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &hybrid_pqc_asym_algo,
                                                 &hybrid_base_asym_algo)) {
         return false;
@@ -2377,6 +2674,16 @@ bool libspdm_verify_certificate_chain_buffer_hybrid(
                    cert_chain_buffer, cert_chain_buffer_size, is_requester_cert, cert_model);
     }
 
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    /* A composite certificate chain is one chain, and the other is two chains. */
+    if (libspdm_is_composite_cert_chain_buffer(spdm_version, base_hash_algo, hybrid_asym_algo,
+                                               cert_chain_buffer, cert_chain_buffer_size)) {
+        return libspdm_verify_certificate_chain_buffer_internal(
+            spdm_version, base_hash_algo, base_asym_algo, pqc_asym_algo, hybrid_asym_algo,
+            cert_chain_buffer, cert_chain_buffer_size, is_requester_cert, cert_model);
+    }
+#endif
+
     if (!libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &hybrid_pqc_asym_algo,
                                                 &hybrid_base_asym_algo)) {
         return false;
@@ -2402,7 +2709,7 @@ bool libspdm_verify_certificate_chain_buffer_hybrid(
 /* Verify one certificate chain, including the spdm_cert_chain_t header, for SET_CERTIFICATE. */
 static bool libspdm_verify_set_cert_single_cert_chain(
     uint8_t spdm_version, uint32_t base_hash_algo,
-    uint32_t base_asym_algo, uint32_t pqc_asym_algo,
+    uint32_t base_asym_algo, uint32_t pqc_asym_algo, uint32_t hybrid_asym_algo,
     const uint8_t *cert_chain_buffer, size_t cert_chain_buffer_size,
     uint8_t cert_model)
 {
@@ -2440,9 +2747,9 @@ static bool libspdm_verify_set_cert_single_cert_chain(
     }
 
     /*verify leaf cert*/
-    return libspdm_x509_set_cert_certificate_check(
+    return libspdm_x509_set_cert_certificate_check_hybrid(
                spdm_version, leaf_cert_buffer, leaf_cert_buffer_size,
-               base_asym_algo, pqc_asym_algo, base_hash_algo, false, cert_model);
+               base_asym_algo, pqc_asym_algo, hybrid_asym_algo, base_hash_algo, false, cert_model);
 }
 
 bool libspdm_verify_set_cert_chain_buffer_hybrid(uint8_t spdm_version, uint32_t base_hash_algo,
@@ -2461,9 +2768,19 @@ bool libspdm_verify_set_cert_chain_buffer_hybrid(uint8_t spdm_version, uint32_t 
 
     if (hybrid_asym_algo == 0) {
         return libspdm_verify_set_cert_single_cert_chain(
-                   spdm_version, base_hash_algo, base_asym_algo, pqc_asym_algo,
+                   spdm_version, base_hash_algo, base_asym_algo, pqc_asym_algo, 0,
                    cert_chain_buffer, cert_chain_buffer_size, cert_model);
     }
+
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    /* A composite certificate chain is one chain, and the other is two chains. */
+    if (libspdm_is_composite_cert_chain_buffer(spdm_version, base_hash_algo, hybrid_asym_algo,
+                                               cert_chain_buffer, cert_chain_buffer_size)) {
+        return libspdm_verify_set_cert_single_cert_chain(
+                   spdm_version, base_hash_algo, base_asym_algo, pqc_asym_algo, hybrid_asym_algo,
+                   cert_chain_buffer, cert_chain_buffer_size, cert_model);
+    }
+#endif
 
     if (!libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &hybrid_pqc_asym_algo,
                                                 &hybrid_base_asym_algo) ||
@@ -2475,10 +2792,10 @@ bool libspdm_verify_set_cert_chain_buffer_hybrid(uint8_t spdm_version, uint32_t 
 
     /* The first chain uses the PQC algorithm and the second chain uses the traditional one. */
     return libspdm_verify_set_cert_single_cert_chain(
-               spdm_version, base_hash_algo, 0, hybrid_pqc_asym_algo,
+               spdm_version, base_hash_algo, 0, hybrid_pqc_asym_algo, 0,
                first_chain, first_chain_size, cert_model) &&
            libspdm_verify_set_cert_single_cert_chain(
-               spdm_version, base_hash_algo, hybrid_base_asym_algo, 0,
+               spdm_version, base_hash_algo, hybrid_base_asym_algo, 0, 0,
                second_chain, second_chain_size, cert_model);
 }
 
@@ -2569,6 +2886,18 @@ bool libspdm_get_hybrid_leaf_cert_public_key_from_cert_chain(uint8_t spdm_versio
 
     public_key->pqc_context = NULL;
     public_key->base_context = NULL;
+
+    public_key->composite_context = NULL;
+
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    /* A composite certificate chain is one chain, and the other is two chains. */
+    if (libspdm_is_composite_cert_chain_buffer(spdm_version, base_hash_algo, hybrid_asym_algo,
+                                               cert_chain_data, cert_chain_data_size)) {
+        return libspdm_get_composite_leaf_cert_public_key_from_cert_chain(
+            base_hash_algo, hybrid_asym_algo, cert_chain_data, cert_chain_data_size,
+            public_key);
+    }
+#endif
 
     if (!libspdm_get_hybrid_asym_component_algo(hybrid_asym_algo, &pqc_asym_algo,
                                                 &base_asym_algo)) {
