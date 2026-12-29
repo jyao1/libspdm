@@ -386,6 +386,16 @@
 #define LIBSPDM_ML_KEM_1024_SUPPORT 1
 #endif
 
+/* If 1, the crypto library supports the composite algorithms of the hybrid asymmetric algorithms,
+ * such as the Composite ML-DSA of RFC 10073, which have one certificate chain, one key and one
+ * signature. Then the spdm_crypt_lib supports both one composite certificate chain and two
+ * certificate chains, and detects which of them at runtime. If 0, the spdm_crypt_lib supports only
+ * two certificate chains. It needs the OpenSSL crypto library, and a provider that serves the
+ * composite algorithms, such as hybrid-provider. */
+#ifndef LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+#define LIBSPDM_HYBRID_COMPOSITE_SUPPORT 0
+#endif
+
 #ifndef LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT
 #define LIBSPDM_HYBRID_MLDSA87_ECDSA_P384_SUPPORT 1
 #endif
