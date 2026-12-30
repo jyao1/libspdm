@@ -268,6 +268,12 @@ else()
     message(FATAL_ERROR "Unknown CRYPTO")
 endif()
 
+option(LIBSPDM_HYBRID_COMPOSITE "Support the composite algorithms of the hybrid asymmetric algorithms" OFF)
+if(LIBSPDM_HYBRID_COMPOSITE)
+    message(STATUS "LIBSPDM_HYBRID_COMPOSITE enabled")
+    list(APPEND LIBSPDM_CONFIG_DEFINITIONS LIBSPDM_HYBRID_COMPOSITE_SUPPORT=1)
+endif()
+
 if (LIBSPDM_TPM_SUPPORT)
     if (NOT CRYPTO STREQUAL "openssl")
         message(FATAL_ERROR "${CRYPTO} does not support TPM")

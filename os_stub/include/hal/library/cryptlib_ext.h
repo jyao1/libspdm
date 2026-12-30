@@ -803,4 +803,64 @@ extern bool libspdm_gen_x509_csr(size_t hash_nid, size_t asym_nid, size_t pqc_as
                                  void *base_cert);
 #endif /* LIBSPDM_ENABLE_CAPABILITY_CSR_CAP */
 
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+/**
+ * Retrieve the composite Private key from the password-protected PEM key data.
+ *
+ * @param[in]  pem_data     Pointer to the PEM-encoded key data to be retrieved.
+ * @param[in]  pem_size     Size of the PEM key data in bytes.
+ * @param[in]  password     NULL-terminated passphrase used for encrypted PEM key data.
+ * @param[out] context      Pointer to newly generated composite context which contain the
+ *                          retrieved composite private key component. Use
+ *                          libspdm_composite_free() function to free the resource.
+ *
+ * If pem_data is NULL, then return false.
+ * If context is NULL, then return false.
+ *
+ * @retval  true   composite Private key was retrieved successfully.
+ * @retval  false  Invalid PEM key data or incorrect password.
+ *
+ **/
+extern bool libspdm_composite_get_private_key_from_pem(const uint8_t *pem_data, size_t pem_size,
+                                                       const char *password, void **context);
+#endif /* LIBSPDM_HYBRID_COMPOSITE_SUPPORT */
+
+#if (LIBSPDM_HYBRID_COMPOSITE_SUPPORT) && (LIBSPDM_ENABLE_CAPABILITY_CSR_CAP)
+/**
+ * Generate a CSR with a composite key.
+ *
+ * @param[in]      hash_nid              hash algo for sign
+ * @param[in]      asym_nid              asym algo for sign
+ * @param[in]      pqc_asym_nid          pqc asym algo for sign
+ * @param[in]      composite_asym_nid    One of the LIBSPDM_CRYPTO_NID_COMPOSITE_* values.
+ *
+ * @param[in]      requester_info        requester info to gen CSR
+ * @param[in]      requester_info_length The len of requester info
+ *
+ * @param[in]       is_ca                if true, set basic_constraints: CA:true; Otherwise, set to false.
+ *
+ * @param[in]      context               Pointer to the composite context
+ * @param[in]      subject_name          Subject name: should be break with ',' in the middle
+ *                                       example: "C=AA,CN=BB"
+ *
+ * @param[in, out]      csr_len               For input, csr_len is the size of store CSR buffer.
+ *                                            For output, csr_len is CSR len for DER format
+ * @param[in, out]      csr_pointer           For input, csr_pointer is buffer address to store CSR.
+ *                                            For output, csr_pointer is address for stored CSR.
+ *                                            The csr_pointer address will be changed.
+ * @param[in]           base_cert             An optional leaf certificate whose
+ *                                            extensions should be copied to the CSR
+ *
+ * @retval  true   Success.
+ * @retval  false  Failed to gen CSR.
+ **/
+extern bool libspdm_gen_x509_csr_composite(size_t hash_nid, size_t asym_nid, size_t pqc_asym_nid,
+                                           size_t composite_asym_nid,
+                                           uint8_t *requester_info, size_t requester_info_length,
+                                           bool is_ca,
+                                           void *context, char *subject_name,
+                                           size_t *csr_len, uint8_t *csr_pointer,
+                                           void *base_cert);
+#endif /* (LIBSPDM_HYBRID_COMPOSITE_SUPPORT) && (LIBSPDM_ENABLE_CAPABILITY_CSR_CAP) */
+
 #endif /* CRYPTLIB_EXT_H */

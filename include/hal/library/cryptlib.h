@@ -83,6 +83,12 @@
 #define LIBSPDM_CRYPTO_NID_SLH_DSA_SHA2_256F 0x820B
 #define LIBSPDM_CRYPTO_NID_SLH_DSA_SHAKE_256F 0x820C
 
+/* Composite ML-DSA of RFC 10073 */
+#define LIBSPDM_CRYPTO_NID_COMPOSITE_MLDSA87_ECDSA_P384 0x8301
+#define LIBSPDM_CRYPTO_NID_COMPOSITE_MLDSA87_ED448 0x8302
+#define LIBSPDM_CRYPTO_NID_COMPOSITE_MLDSA87_RSA3072_PSS 0x8303
+#define LIBSPDM_CRYPTO_NID_COMPOSITE_MLDSA87_RSA4096_PSS 0x8304
+
 /* X.509 v3 key usage extension flags. */
 #define LIBSPDM_CRYPTO_X509_KU_DIGITAL_SIGNATURE 0x80
 #define LIBSPDM_CRYPTO_X509_KU_NON_REPUDIATION 0x40
@@ -133,5 +139,6 @@
 #include "hal/library/cryptlib/cryptlib_mldsa.h"
 #include "hal/library/cryptlib/cryptlib_mlkem.h"
 #include "hal/library/cryptlib/cryptlib_slhdsa.h"
+#include "hal/library/cryptlib/cryptlib_composite.h"
 
 #endif /* CRYPTLIB_H */

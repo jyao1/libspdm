@@ -472,6 +472,26 @@ extern bool libspdm_mldsa_get_public_key_from_x509(const uint8_t *cert, size_t c
                                                    void **dsa_context);
 #endif /* LIBSPDM_ML_DSA_SUPPORT */
 
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+/**
+ * Retrieve the composite public key from one DER-encoded X509 certificate.
+ *
+ * @param[in]  cert         Pointer to the DER-encoded X509 certificate.
+ * @param[in]  cert_size    Size of the X509 certificate in bytes.
+ * @param[out] context      Pointer to newly generated composite context which contain the
+ *                          retrieved composite public key component. Use libspdm_composite_free()
+ *                          function to free the resource.
+ *
+ * cert and context must not be NULL.
+ *
+ * @retval  true   composite public key was retrieved successfully.
+ * @retval  false  Fail to retrieve composite public key from X509 certificate.
+ *
+ **/
+extern bool libspdm_composite_get_public_key_from_x509(const uint8_t *cert, size_t cert_size,
+                                                       void **context);
+#endif /* LIBSPDM_HYBRID_COMPOSITE_SUPPORT */
+
 #if LIBSPDM_SLH_DSA_SUPPORT
 /**
  * Retrieve the slhdsa public key from one DER-encoded X509 certificate.
