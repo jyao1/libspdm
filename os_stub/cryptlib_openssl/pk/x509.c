@@ -11,6 +11,7 @@
 #include <stdarg.h>
 #include "internal_crypt_lib.h"
 #include "key_context.h"
+#include "composite_internal.h"
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 #include <openssl/asn1.h>
@@ -1878,6 +1879,11 @@ bool libspdm_x509_verify_cert(const uint8_t *cert, size_t cert_size,
     cert_store = NULL;
     cert_ctx = NULL;
 
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    /* The provider shall be loaded before the certificates are parsed. A chain may not need it. */
+    (void)libspdm_composite_init();
+#endif
+
     /* Read DER-encoded certificate to be verified and Construct X509 object.*/
 
     res = libspdm_x509_construct_certificate(cert, cert_size, (uint8_t **)&x509_cert);
@@ -2074,6 +2080,11 @@ bool libspdm_x509_verify_cert_chain(const uint8_t *root_cert, size_t root_cert_l
     ctx = NULL;
     cur = cert_chain;
     chain_end = cert_chain + cert_chain_length;
+
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    /* The provider shall be loaded before the certificates are parsed. A chain may not need it. */
+    (void)libspdm_composite_init();
+#endif
 
     p = root_cert;
     root_x509 = d2i_X509(NULL, &p, (long)root_cert_length);
@@ -2518,6 +2529,14 @@ bool libspdm_set_attribute_for_req(X509_REQ *req, uint8_t *req_info, size_t req_
     }
 }
 
+static bool libspdm_gen_x509_csr_internal(
+    size_t hash_nid, size_t asym_nid, size_t pqc_asym_nid, size_t composite_asym_nid,
+    uint8_t *requester_info, size_t requester_info_length,
+    bool is_ca,
+    void *context, char *subject_name,
+    size_t *csr_len, uint8_t *csr_pointer,
+    void *base_cert);
+
 /**
  * Gen CSR
  *
@@ -2554,6 +2573,60 @@ bool libspdm_set_attribute_for_req(X509_REQ *req, uint8_t *req_info, size_t req_
  **/
 bool libspdm_gen_x509_csr(
     size_t hash_nid, size_t asym_nid, size_t pqc_asym_nid,
+    uint8_t *requester_info, size_t requester_info_length,
+    bool is_ca,
+    void *context, char *subject_name,
+    size_t *csr_len, uint8_t *csr_pointer,
+    void *base_cert)
+{
+    return libspdm_gen_x509_csr_internal(hash_nid, asym_nid, pqc_asym_nid, 0,
+                                         requester_info, requester_info_length, is_ca,
+                                         context, subject_name, csr_len, csr_pointer, base_cert);
+}
+
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+/**
+ * Gen CSR with a composite key
+ *
+ * @param[in]      hash_nid              hash algo for sign
+ * @param[in]      asym_nid              asym algo for sign
+ * @param[in]      pqc_asym_nid          pqc asym algo for sign
+ * @param[in]      composite_asym_nid    One of the LIBSPDM_CRYPTO_NID_COMPOSITE_* values.
+ *
+ * @param[in]      requester_info        requester info to gen CSR
+ * @param[in]      requester_info_length The len of requester info
+ *
+ * @param[in]       is_ca                if true, set basic_constraints: CA:true; Otherwise, set to false.
+ *
+ * @param[in]      context               Pointer to the composite context
+ * @param[in]      subject_name          Subject name, as libspdm_gen_x509_csr()
+ *
+ * @param[in, out]      csr_len               For input, csr_len is the size of store CSR buffer.
+ *                                            For output, csr_len is CSR len for DER format
+ * @param[in, out]      csr_pointer           For input, csr_pointer is buffer address to store CSR.
+ *                                            For output, csr_pointer is address for stored CSR.
+ * @param[in]           base_cert             An optional leaf certificate whose
+ *                                            extensions should be copied to the CSR
+ *
+ * @retval  true   Success.
+ * @retval  false  Failed to gen CSR.
+ **/
+bool libspdm_gen_x509_csr_composite(
+    size_t hash_nid, size_t asym_nid, size_t pqc_asym_nid, size_t composite_asym_nid,
+    uint8_t *requester_info, size_t requester_info_length,
+    bool is_ca,
+    void *context, char *subject_name,
+    size_t *csr_len, uint8_t *csr_pointer,
+    void *base_cert)
+{
+    return libspdm_gen_x509_csr_internal(hash_nid, asym_nid, pqc_asym_nid, composite_asym_nid,
+                                         requester_info, requester_info_length, is_ca,
+                                         context, subject_name, csr_len, csr_pointer, base_cert);
+}
+#endif /* LIBSPDM_HYBRID_COMPOSITE_SUPPORT */
+
+static bool libspdm_gen_x509_csr_internal(
+    size_t hash_nid, size_t asym_nid, size_t pqc_asym_nid, size_t composite_asym_nid,
     uint8_t *requester_info, size_t requester_info_length,
     bool is_ca,
     void *context, char *subject_name,
@@ -2732,6 +2805,23 @@ bool libspdm_gen_x509_csr(
             goto free_all;
         }
     }
+#if LIBSPDM_HYBRID_COMPOSITE_SUPPORT
+    if (composite_asym_nid != 0) {
+        libspdm_key_context *composite_ctx = (libspdm_key_context *)context;
+
+        if ((composite_ctx == NULL) || (composite_ctx->evp_pkey == NULL) ||
+            (libspdm_composite_get_key_nid(composite_ctx->evp_pkey) != composite_asym_nid)) {
+            goto free_all;
+        }
+        EVP_PKEY_free(private_key);
+        EVP_PKEY_free(public_key);
+        private_key = EVP_PKEY_dup(composite_ctx->evp_pkey);
+        public_key = EVP_PKEY_dup(composite_ctx->evp_pkey);
+        if (private_key == NULL || public_key == NULL) {
+            goto free_all;
+        }
+    }
+#endif
 
     /*set version of x509 req*/
     ret = X509_REQ_set_version(x509_req, version);
@@ -2851,7 +2941,7 @@ bool libspdm_gen_x509_csr(
     X509_EXTENSION_free(basic_constraints_ext);
 
     /*sign for x509 req*/
-    if (pqc_asym_nid != 0) {
+    if ((pqc_asym_nid != 0) || (composite_asym_nid != 0)) {
         ret = X509_REQ_sign(x509_req, private_key, NULL);
     } else {
         ret = X509_REQ_sign(x509_req, private_key, (const EVP_MD *)md);
