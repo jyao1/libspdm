@@ -209,3 +209,78 @@ mldsa87/end_responder.key.priv.raw
 mldsa87/end_responder.key.pub.der
 ```
 
+==== Composite ML-DSA (mldsa87_ecdsa_p384, mldsa87_ed448, mldsa87_rsa3072_pss, mldsa87_rsa4096_pss) ====
+
+The composite algorithms of RFC 10073 are served by the OpenSSL provider hybrid-provider, so
+auto_gen_composite_cert.sh needs OpenSSL 3.5+ and that provider. The steps below were done on
+Windows with Visual Studio 2022. The result is in the directory of each algorithm: slot 0, 1 and 4
+chains of the requester and the responder, the keys, and the alias chains of the responder.
+
+Step 1. Get OpenSSL 3.5+ with the headers and the import library, built with Visual Studio.
+        This was OpenSSL 3.5.1 built with the target VC-WIN64A in C:\home\openssl. The files are
+        libcrypto.lib, include\openssl, libcrypto-3-x64.dll and apps\openssl.exe. The OpenSSL of
+        MSYS2 (/mingw64) has no headers, so it cannot build the provider.
+
+Step 2. Get hybrid-provider. This was commit 0d76fc851c18c7f4cf2c0b86663605b458ba23c3.
+
+    git clone https://github.com/baentsch/hybrid-provider.git C:\home\hybrid-provider
+
+Step 3. Build the provider with Visual Studio. The source is not modified. hybrid-provider targets
+        Linux, so two cmake options are needed on MSVC:
+        - HAVE_ASN1_STRING_GET_LENGTH=0. The cmake feature test is a false positive on MSVC,
+          because MSVC accepts the implicit declaration of ASN1_STRING_get_length(), which
+          OpenSSL 3.5 does not have. The link fails with unresolved ASN1_STRING_set1_data.
+        - -Dstrtok_r=strtok_s. MSVC has no strtok_r. The link fails with unresolved strtok_r.
+        HYBRID_COMPOSITE=ON builds the composite algorithms.
+        Run it in Git Bash. MSYS2_ARG_CONV_EXCL stops Git Bash from changing the "-D" arguments.
+
+    export MSYS2_ARG_CONV_EXCL="*"
+    cd /c/home/hybrid-provider
+    mkdir build_vs && cd build_vs
+    cmake .. -G "Visual Studio 17 2022" -A x64 -DOPENSSL_ROOT_DIR=C:/home/openssl \
+        -DHYBRID_COMPOSITE=ON -DHAVE_ASN1_STRING_GET_LENGTH=0 -DCMAKE_C_FLAGS=-Dstrtok_r=strtok_s
+    cmake --build . --config Release --target hybrid-provider
+
+        The target name is hybrid-provider (the "hybrid" target does not exist). The output is
+        build_vs\Release\hybrid.dll. The warnings C4047 and C4090 can be ignored.
+
+Step 4. Check the provider with the same openssl.exe that it was built against. Set
+        OPENSSL_MODULES to the directory of hybrid.dll. It shall list mldsa87_ecdsa_p384,
+        mldsa87_ed448, mldsa87_rsa3072_pss and mldsa87_rsa4096_pss.
+
+    export PATH="/c/home/openssl:/c/home/openssl/apps:$PATH"
+    export OPENSSL_MODULES="C:/home/hybrid-provider/build_vs/Release"
+    openssl version
+    openssl list -provider default -provider hybrid -signature-algorithms | grep mldsa87_
+
+Step 5. Run the script in this directory, with the same PATH and OPENSSL_MODULES. It takes about
+        30 seconds. It makes new keys and certificates, so it replaces the old ones. Every
+        "openssl verify" at the end of each algorithm shall print OK, including the two alias
+        chains.
+
+    cd unit_test/sample_key
+    bash ./auto_gen_composite_cert.sh
+
+        The script generates, in each directory:
+        - slot 0:  ca, inter, end_requester, end_responder (cert, cert.der, key) and
+                   bundle_requester.certchain.der, bundle_responder.certchain.der
+        - slot 1:  ca1, inter1, end_requester1, end_responder1 (the same leaf keys, a new CA) and
+                   bundle_*.certchain1.der
+        - slot 4:  end_requester4, end_responder4 (new leaf keys) and bundle_*.certchain4.der
+        - raw public keys: end_requester.key.pub.der, end_responder.key.pub.der
+        - alias chains of the responder:
+          end_responder_alias_cert_partial_set.cert is signed by inter. The chain
+          bundle_responder.certchain_alias_cert_partial_set.der is ca, inter and that
+          certificate (the partial chain, to the device certificate CA).
+          end_responder_alias.cert has the key of end_responder and is signed by
+          end_responder_alias_partial.key. The chain bundle_responder.certchain_alias.der is
+          ca, inter, the partial certificate and end_responder_alias.cert (the entire chain).
+
+Step 6. The sample HAL uses these directories if LIBSPDM_HYBRID_COMPOSITE_IN_USE is 1. Build with
+        -DCRYPTO=openssl -DLIBSPDM_HYBRID_COMPOSITE=ON -DLIBSPDM_HYBRID_COMPOSITE_IN_USE=ON, and
+        set OPENSSL_MODULES at run time, because libspdm loads the "default" and the "hybrid"
+        providers on the first use of a composite key.
+
+Note: the script needs "-provider default -provider hybrid" for every openssl command, because the
+composite keys, certificates and requests are served by the hybrid provider. If the script fails,
+check OPENSSL_MODULES and PATH first.
