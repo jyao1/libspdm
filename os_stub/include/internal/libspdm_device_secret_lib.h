@@ -22,6 +22,16 @@
 #include "hal/library/cryptlib.h"
 #include "industry_standard/cxl_tsp.h"
 
+/* It is for the sample HAL only. If 1, the sample HAL has one composite certificate chain, one
+ * public key and one CSR for a hybrid asymmetric algorithm. If 0, it has two. It needs
+ * LIBSPDM_HYBRID_COMPOSITE_SUPPORT to be 1. */
+#ifndef LIBSPDM_HYBRID_COMPOSITE_IN_USE
+#define LIBSPDM_HYBRID_COMPOSITE_IN_USE 0
+#endif
+#if (LIBSPDM_HYBRID_COMPOSITE_IN_USE) && !(LIBSPDM_HYBRID_COMPOSITE_SUPPORT)
+#error LIBSPDM_HYBRID_COMPOSITE_IN_USE needs LIBSPDM_HYBRID_COMPOSITE_SUPPORT.
+#endif
+
 /* for meas test */
 #define LIBSPDM_MEASUREMENT_BLOCK_HASH_NUMBER 4
 #define LIBSPDM_MEASUREMENT_BLOCK_NUMBER (LIBSPDM_MEASUREMENT_BLOCK_HASH_NUMBER /*Index - 1~4*/ + \
@@ -192,6 +202,17 @@ bool libspdm_read_hybrid_requester_public_certificate_chain_per_slot(
 
 bool libspdm_read_hybrid_responder_public_key(
     uint32_t hybrid_asym_algo, void **data, size_t *size);
+
+#if LIBSPDM_HYBRID_COMPOSITE_IN_USE
+/* Read the PEM-encoded private key of the composite algorithm, which is the key of key_pair_id of
+ * the Responder or the Requester. The caller frees it. */
+bool libspdm_read_hybrid_composite_private_key(bool is_requester, uint32_t hybrid_asym_algo,
+                                               uint8_t key_pair_id, void **data, size_t *size);
+
+/* Read the DER-encoded leaf certificate of the composite algorithm. The caller frees it. */
+bool libspdm_read_hybrid_composite_certificate(bool is_requester, uint32_t hybrid_asym_algo,
+                                               void **data, size_t *size);
+#endif /* LIBSPDM_HYBRID_COMPOSITE_IN_USE */
 
 bool libspdm_read_hybrid_requester_public_key(
     uint32_t req_hybrid_asym_alg, void **data, size_t *size);

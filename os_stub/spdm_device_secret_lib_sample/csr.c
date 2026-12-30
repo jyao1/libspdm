@@ -105,6 +105,67 @@ bool libspdm_read_cached_csr(uint8_t **csr_pointer, size_t *csr_len)
     return res;
 }
 
+#if (LIBSPDM_HYBRID_COMPOSITE_IN_USE) && (LIBSPDM_CERT_PARSE_SUPPORT)
+/* A composite algorithm has one private key, one certificate and one CSR. */
+static bool libspdm_gen_csr_composite(uint32_t base_hash_algo, uint32_t hybrid_asym_algo,
+                                      uint8_t *requester_info, size_t requester_info_length,
+                                      size_t *csr_len, uint8_t *csr_pointer,
+                                      bool is_device_cert_model)
+{
+    bool result;
+    void *prikey;
+    size_t prikey_size;
+    void *cert;
+    size_t cert_size;
+    void *x509_ca_cert;
+    libspdm_hybrid_asym_context_t context;
+    size_t csr_buffer_size;
+    char *subject_name = "C=NL,O=PolarSSL,CN=PolarSSL Server 1";
+
+    csr_buffer_size = *csr_len;
+
+    if (!libspdm_read_hybrid_composite_private_key(false, hybrid_asym_algo, 0,
+                                                   &prikey, &prikey_size)) {
+        return false;
+    }
+    if (!libspdm_read_hybrid_composite_certificate(false, hybrid_asym_algo, &cert, &cert_size)) {
+        libspdm_zero_mem(prikey, prikey_size);
+        free(prikey);
+        return false;
+    }
+    x509_ca_cert = NULL;
+    result = libspdm_x509_construct_certificate(cert, cert_size, (uint8_t **)&x509_ca_cert);
+    if ((x509_ca_cert == NULL) || (!result)) {
+        libspdm_zero_mem(prikey, prikey_size);
+        free(prikey);
+        free(cert);
+        return false;
+    }
+    result = libspdm_hybrid_asym_get_private_key_from_pem(hybrid_asym_algo, prikey, prikey_size,
+                                                          NULL, &context);
+    if (result) {
+        result = libspdm_gen_x509_csr_composite(libspdm_get_hash_nid(base_hash_algo), 0, 0,
+                                                libspdm_get_hybrid_composite_nid(hybrid_asym_algo),
+                                                requester_info, requester_info_length,
+                                                !is_device_cert_model,
+                                                context.composite_context, subject_name,
+                                                csr_len, csr_pointer,
+                                                x509_ca_cert);
+        libspdm_hybrid_asym_free(hybrid_asym_algo, &context);
+    }
+    libspdm_zero_mem(prikey, prikey_size);
+    free(prikey);
+    free(cert);
+    libspdm_x509_free(x509_ca_cert);
+
+    if (csr_buffer_size < *csr_len) {
+        LIBSPDM_DEBUG((LIBSPDM_DEBUG_INFO,"csr buffer is too small to store generated csr! \n"));
+        result = false;
+    }
+    return result;
+}
+#endif /* (LIBSPDM_HYBRID_COMPOSITE_IN_USE) && (LIBSPDM_CERT_PARSE_SUPPORT) */
+
 bool libspdm_gen_csr_without_reset(uint32_t base_hash_algo, uint32_t base_asym_algo,
                                    uint32_t pqc_asym_algo, uint32_t hybrid_asym_algo,
                                    uint8_t *requester_info, size_t requester_info_length,
@@ -122,6 +183,13 @@ bool libspdm_gen_csr_without_reset(uint32_t base_hash_algo, uint32_t base_asym_a
 
     csr_buffer_size = *csr_len;
 
+#if LIBSPDM_HYBRID_COMPOSITE_IN_USE
+    if (hybrid_asym_algo != 0) {
+        return libspdm_gen_csr_composite(base_hash_algo, hybrid_asym_algo,
+                                         requester_info, requester_info_length,
+                                         csr_len, csr_pointer, is_device_cert_model);
+    }
+#else
     if (hybrid_asym_algo != 0) {
         /* A hybrid algorithm has two CSRs, the PQC one followed by the traditional one. */
         size_t pqc_csr_len;
@@ -151,6 +219,7 @@ bool libspdm_gen_csr_without_reset(uint32_t base_hash_algo, uint32_t base_asym_a
         *csr_len = pqc_csr_len + base_csr_len;
         return result;
     }
+#endif /* LIBSPDM_HYBRID_COMPOSITE_IN_USE */
 
 #if !LIBSPDM_PRIVATE_KEY_MODE_RAW_KEY_ONLY
     if (g_private_key_mode) {

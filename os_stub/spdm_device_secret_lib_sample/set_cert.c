@@ -323,10 +323,12 @@ bool libspdm_update_local_cert_chain_hybrid(
             free(second_buffer);
             *cert_chain_size = first_size + second_size;
         } else {
+#if !LIBSPDM_HYBRID_COMPOSITE_IN_USE
             if (hybrid_asym_algo != 0) {
                 /* A hybrid asymmetric algorithm has two certificate chains. */
                 return false;
             }
+#endif /* !LIBSPDM_HYBRID_COMPOSITE_IN_USE */
             if (!libspdm_merge_alias_cert_chain(
                     base_hash_algo, header_size, new_chain_bytes, *cert_chain_size,
                     old_cert_chain, old_cert_chain_size, &new_buffer, &first_size)) {
